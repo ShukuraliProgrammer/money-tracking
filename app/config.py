@@ -28,6 +28,26 @@ class Settings(BaseSettings):
     llm_max_attempts: int = 3
     llm_note_analysis: bool = True
 
+    # --- Mobil ilova API’si ---
+    bot_username: str = "cards_track_bot"
+    # Faqat lokal sinov uchun: parolsiz sinov hisobi bilan kirishga ruxsat beradi. Serverda yoqmang.
+    api_dev_login: bool = False
+    # Brauzerdan sinash uchun ruxsat etilgan manzillar (vergul bilan). Bo‘sh bo‘lsa, CORS yopiq.
+    api_cors_origins: str = ""
+    # «Apple bilan kirish» tokeni shu ilova identifikatorlari uchun berilgan bo‘lishi kerak (vergul bilan).
+    apple_bundle_ids: str = ""
+    apple_app_id: int | None = None
+    apple_environment: Literal["Sandbox", "Production"] = "Sandbox"
+    # Apple ildiz sertifikatlari (*.cer) turadigan papka: obuna cheklari shular bilan tekshiriladi.
+    apple_root_cert_dir: str = "certs/apple"
+    # Ovozni matnga aylantirish (OPENAI_API_KEY kerak). Til bo‘sh bo‘lsa, model o‘zi aniqlaydi.
+    stt_model: str = "gpt-4o-mini-transcribe"
+    stt_language: str = "uz"
+    # Bepul tarif chegaralari
+    free_ai_monthly: int = 10
+    free_groups: int = 3
+    free_cards: int = 3
+
     default_timezone: str = "Asia/Tashkent"
     default_currency: str = "UZS"
     log_level: str = "INFO"

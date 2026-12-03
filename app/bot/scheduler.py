@@ -122,6 +122,8 @@ async def send_due_reports(bot: Bot, session_factory: async_sessionmaker[AsyncSe
         users = list(
             await session.scalars(
                 select(User).where(
+                    # Faqat ilovadan (Apple orqali) kirganlarga botdan xabar yuborib bo‘lmaydi.
+                    User.telegram_user_id.is_not(None),
                     User.daily_report_enabled.is_(True)
                     | User.weekly_report_enabled.is_(True)
                     | User.notifications_enabled.is_(True)

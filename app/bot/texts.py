@@ -331,3 +331,16 @@ WIPED = (
     "🗑 Barcha ma’lumotlaringiz o‘chirildi.\n\n"
     "Qaytadan boshlash uchun /start bosing."
 )
+
+# --- Ilovaga Telegram orqali kirish ---
+LOGIN_CONFIRM = (
+    "📱 <b>Ilovaga kirish</b>\n\n"
+    "Ilova ekranidagi kod: <b>{code}</b>\n\n"
+    "Kod mos kelsa va kirishni o‘zingiz boshlagan bo‘lsangiz, tasdiqlang.\n"
+    "Aks holda rad eting: begona odam hisobingizni ko‘rib qolishi mumkin."
+)
+LOGIN_EXPIRED = "⌛ Kirish so‘rovi eskirgan.\nIlovada «Telegram orqali kirish» tugmasini qayta bosing."
+LOGIN_APPROVED = "✅ Tasdiqlandi.\nIlovaga qayting."
+LOGIN_REJECTED = "🚫 Kirish rad etildi."
+BTN_LOGIN_YES = "✅ Ha, bu men"
+BTN_LOGIN_NO = "✖️ Rad etish"

@@ -285,6 +285,30 @@ Yangi format qo‘shish: namunani `tests/samples.py` ga, kutilgan natijani `test
 - **PDF chek** AI’siz o‘qiladi: fayldagi matn olinadi (birinchi 3 sahifa, 5 MB gacha) va oddiy xabar kabi qoidalardan o‘tadi. Matn qatlami bo‘lmagan (skaner qilingan) PDF uchun bot screenshot so‘raydi; ko‘p tranzaksiyali ko‘chirma (vypiska) qabul qilinmaydi.
 - LLM’ga tranzaksiya matni, izoh va screenshot yuboriladi. Buni istamasangiz `LLM_PROVIDER=none` qoldiring: bot to‘liq ishlaydi, faqat erkin matnda ko‘proq savol beradi.
 
+## Mobil ilova API’si
+
+`app/api/` — App Store ilovasi uchun REST API (`/v1/...`). Bot bilan bitta baza va bitta o‘qish kodidan foydalanadi, shuning uchun botda kiritilgan amallar ilovada ham ko‘rinadi.
+
+- **Kirish:** «Apple bilan kirish» yoki «Telegram orqali kirish». Telegram’da ilova 4 xonali kod ko‘rsatadi, bot shu kodni ko‘rsatib tasdiq so‘raydi; tasdiqlanmaguncha hech kim kira olmaydi.
+- **Amallar:** matn, ovoz (`/v1/parse/voice`) va rasm (`/v1/parse/image`) qoralamaga aylanadi, foydalanuvchi tekshirib saqlaydi.
+- **Guruhlar:** umumiy xarajatlar, kim kimga qancha qarzligi va eng kam o‘tkazmalar rejasi. Ilovasi yo‘q odam ism bilan qo‘shiladi, keyin taklif kodi orqali o‘z o‘rnini egallaydi.
+- **Premium:** App Store obunasi (`premium_monthly`, `premium_yearly`) serverda Apple imzosi bilan tekshiriladi.
+- `DELETE /v1/me` foydalanuvchining hamma ma’lumotini o‘chiradi; umumiy guruhlarda uning o‘rni «O‘chirilgan foydalanuvchi» bo‘lib qoladi.
+
+Serverda API `docker compose up -d --build` bilan birga ko‘tariladi va faqat `127.0.0.1:8000` da tinglaydi. Internetga chiqarish uchun `.env` ga `API_DOMAIN` yozib, HTTPS bilan ishga tushiring:
+
+```bash
+docker compose --profile https up -d --build
+```
+
+Lokal sinov (`API_DEV_LOGIN=true` bilan `POST /v1/auth/dev` parolsiz kiradi):
+
+```bash
+python -m app.api.main
+```
+
+Sozlamalar `.env.example` ning «Mobil ilova API’si» bo‘limida.
+
 ## Xavfsizlik
 
 - Bot PIN, CVV, SMS kod, parol yoki to‘liq karta raqamini so‘ramaydi; to‘liq raqam yuborilsa rad etadi va xabarni chatdan o‘chirishga urinadi.

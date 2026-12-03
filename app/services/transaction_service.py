@@ -8,10 +8,21 @@ from __future__ import annotations
 
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Card, Category, MerchantRule, Transaction, User
+from app.models import (
+    AiUsage,
+    AppSession,
+    Card,
+    Category,
+    Group,
+    GroupMember,
+    LoginRequest,
+    MerchantRule,
+    Transaction,
+    User,
+)
 from app.schemas import CARD_NETWORKS, NoteAnalysis, ParsedTransaction
 from app.utils.validators import is_valid_last4, normalize_merchant, normalize_text
 
@@ -29,6 +40,8 @@ DEFAULT_CATEGORIES: tuple[tuple[str, str], ...] = (
 
 MAX_CATEGORIES = 40
 MAX_CARDS = 20
+# Hisobini o‘chirgan odam boshqalarning guruhida shu nom bilan qoladi.
+DELETED_MEMBER_NAME = "O‘chirilgan foydalanuvchi"
 
 
 class ServiceError(Exception):
@@ -59,9 +72,30 @@ async def get_or_create_user(
     user = await session.scalar(select(User).where(User.telegram_user_id == telegram_user_id))
     if user is not None:
         return user
+    return await create_user(
+        session,
+        telegram_user_id=telegram_user_id,
+        username=username,
+        first_name=first_name,
+        timezone=timezone,
+        currency=currency,
+    )
 
+
+async def create_user(
+    session: AsyncSession,
+    *,
+    telegram_user_id: int | None = None,
+    apple_sub: str | None = None,
+    username: str | None = None,
+    first_name: str | None = None,
+    timezone: str = "Asia/Tashkent",
+    currency: str = "UZS",
+) -> User:
+    """Yangi foydalanuvchi va uning standart turlari (bot ham, ilova ham shu orqali yaratadi)."""
     user = User(
         telegram_user_id=telegram_user_id,
+        apple_sub=apple_sub,
         username=username,
         first_name=first_name,
         timezone=timezone,
@@ -118,6 +152,9 @@ async def update_user(
 
 async def delete_user_data(session: AsyncSession, user_id: int) -> None:
     """Foydalanuvchining barcha ma’lumotlarini butunlay o‘chiradi."""
+    await _detach_from_groups(session, user_id)
+    for model in (AppSession, LoginRequest, AiUsage):
+        await session.execute(delete(model).where(model.user_id == user_id))
     await session.execute(delete(Transaction).where(Transaction.user_id == user_id))
     await session.execute(delete(MerchantRule).where(MerchantRule.user_id == user_id))
     await session.execute(delete(Card).where(Card.user_id == user_id))
@@ -125,6 +162,29 @@ async def delete_user_data(session: AsyncSession, user_id: int) -> None:
     await session.execute(delete(User).where(User.id == user_id))
     await session.commit()
     session.expunge_all()
+
+
+async def _detach_from_groups(session: AsyncSession, user_id: int) -> None:
+    """Umumiy guruhlar boshqalarda qoladi: foydalanuvchining ismi va raqami o‘chadi, hisob-kitob saqlanadi.
+
+    Ilovali boshqa a’zosi qolmagan guruh butunlay o‘chiriladi.
+    """
+    group_ids = list(await session.scalars(select(GroupMember.group_id).where(GroupMember.user_id == user_id)))
+    await session.execute(
+        update(GroupMember).where(GroupMember.user_id == user_id).values(user_id=None, name=DELETED_MEMBER_NAME, phone=None)
+    )
+    for group_id in group_ids:
+        heir = await session.scalar(
+            select(GroupMember.user_id)
+            .where(GroupMember.group_id == group_id, GroupMember.user_id.is_not(None))
+            .order_by(GroupMember.id)
+            .limit(1)
+        )
+        if heir is None:
+            await session.execute(delete(Group).where(Group.id == group_id))
+        else:
+            await session.execute(update(Group).where(Group.id == group_id, Group.owner_id == user_id).values(owner_id=heir))
+    await session.execute(delete(Group).where(Group.owner_id == user_id))
 
 
 # --------------------------------------------------------------------------- #

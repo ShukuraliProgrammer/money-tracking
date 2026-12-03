@@ -71,7 +71,10 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    telegram_user_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
+    # Faqat Apple orqali kirgan foydalanuvchida Telegram ID bo‘lmaydi.
+    telegram_user_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, index=True)
+    # «Apple bilan kirish» bergan doimiy identifikator.
+    apple_sub: Mapped[str | None] = mapped_column(String(128), unique=True, index=True)
     username: Mapped[str | None] = mapped_column(String(64))
     first_name: Mapped[str | None] = mapped_column(String(128))
     language: Mapped[str] = mapped_column(String(8), default="uz")
@@ -86,6 +89,11 @@ class User(Base):
     daily_report_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Kunlik hisobot oxirgi marta qaysi kun uchun yuborilgani ("2026-11-19").
     last_daily_report: Mapped[str | None] = mapped_column(String(10))
+    # Tarif: free | month | year. plan_until o‘tgach, tarif yana bepul hisoblanadi.
+    plan: Mapped[str] = mapped_column(String(8), default="free", server_default="free")
+    plan_until: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # App Store obunasining birinchi tranzaksiya raqami (yangilanish xabarlari shu orqali topiladi).
+    apple_original_tx: Mapped[str | None] = mapped_column(String(64), index=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
     @property
@@ -163,4 +171,113 @@ class MerchantRule(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     merchant_normalized: Mapped[str] = mapped_column(String(128))
     category_id: Mapped[int] = mapped_column(ForeignKey("categories.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class AppSession(Base):
+    """Ilovaga kirgan qurilma. Tokenning o‘zi emas, faqat SHA-256 izi saqlanadi."""
+
+    __tablename__ = "app_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    device: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class LoginRequest(Base):
+    """Telegram orqali kirish so‘rovi: ilova boshlaydi, foydalanuvchi botda tasdiqlaydi."""
+
+    __tablename__ = "login_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    nonce: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    # Ilova ekranida ham, botda ham ko‘rinadigan qisqa kod: foydalanuvchi ularni solishtiradi.
+    code: Mapped[str] = mapped_column(String(4))
+    # pending | confirmed | rejected | used
+    status: Mapped[str] = mapped_column(String(10), default="pending")
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class AiUsage(Base):
+    """Ovoz va rasm orqali kiritishlar soni (oy bo‘yicha) — bepul tarif chegarasi uchun."""
+
+    __tablename__ = "ai_usage"
+    __table_args__ = (UniqueConstraint("user_id", "month", name="uq_ai_usage_user_month"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    month: Mapped[str] = mapped_column(String(7))
+    count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Group(Base):
+    """Xarajatni bo‘lishish guruhi."""
+
+    __tablename__ = "split_groups"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
+    icon: Mapped[str] = mapped_column(String(16), default="ppl")
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    invite_code: Mapped[str] = mapped_column(String(16), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class GroupMember(Base):
+    """Guruh a’zosi. user_id bo‘sh bo‘lsa, bu ilovasi yo‘q odam (faqat ism bilan qo‘shilgan)."""
+
+    __tablename__ = "split_members"
+    __table_args__ = (UniqueConstraint("group_id", "user_id", name="uq_split_members_group_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("split_groups.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    name: Mapped[str] = mapped_column(String(64))
+    phone: Mapped[str | None] = mapped_column(EncryptedText)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class GroupExpense(Base):
+    __tablename__ = "split_expenses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("split_groups.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(128))
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    currency: Mapped[str] = mapped_column(String(3), default="UZS")
+    paid_by: Mapped[int] = mapped_column(ForeignKey("split_members.id", ondelete="CASCADE"))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # Xarajat karta amalidan bo‘lingan bo‘lsa, o‘sha amal.
+    transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id", ondelete="SET NULL"))
+    occurred_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class GroupShare(Base):
+    """Xarajatdagi bir a’zoning ulushi."""
+
+    __tablename__ = "split_shares"
+    __table_args__ = (UniqueConstraint("expense_id", "member_id", name="uq_split_shares_expense_member"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    expense_id: Mapped[int] = mapped_column(ForeignKey("split_expenses.id", ondelete="CASCADE"), index=True)
+    member_id: Mapped[int] = mapped_column(ForeignKey("split_members.id", ondelete="CASCADE"))
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+
+
+class GroupPayment(Base):
+    """A’zolar orasidagi hisob-kitob (kim kimga qancha qaytargani)."""
+
+    __tablename__ = "split_payments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("split_groups.id", ondelete="CASCADE"), index=True)
+    from_member: Mapped[int] = mapped_column(ForeignKey("split_members.id", ondelete="CASCADE"))
+    to_member: Mapped[int] = mapped_column(ForeignKey("split_members.id", ondelete="CASCADE"))
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

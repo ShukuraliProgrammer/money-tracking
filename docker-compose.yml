@@ -1,6 +1,8 @@
 # Ishga tushirish:   docker compose up -d --build
 # Redis bilan:       docker compose --profile redis up -d --build   (+ .env: REDIS_URL=redis://redis:6379/0)
 #
+# Ilova uchun HTTPS: docker compose --profile https up -d --build   (+ .env: API_DOMAIN=api.example.uz)
+#
 # .env faylida BOT_TOKEN, ENCRYPTION_KEY va POSTGRES_PASSWORD bo'lishi shart.
 
 services:
@@ -19,6 +21,45 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  # Mobil ilova API'si. Bot bilan bitta bazada ishlaydi; jadvallarni bot ishga tushganda yangilaydi.
+  api:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "app.api.main"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://moneytrack:${POSTGRES_PASSWORD}@postgres:5432/moneytrack
+    depends_on:
+      postgres:
+        condition: service_healthy
+      bot:
+        condition: service_started
+    volumes:
+      # Apple ildiz sertifikatlari (*.cer) shu papkaga qo'yiladi; ularsiz obuna tekshirilmaydi.
+      - ./certs:/app/certs:ro
+    ports:
+      # API faqat serverning o'zidan ko'rinadi; internetga HTTPS orqali caddy chiqaradi.
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8000}:8000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # HTTPS (iOS ilova faqat https bilan ishlaydi). Sertifikatni Let's Encrypt'dan o'zi oladi.
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "${API_DOMAIN:-localhost}", "--to", "api:8000"]
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
 
   postgres:
     image: postgres:16-alpine
@@ -50,3 +91,4 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  caddy_data:
