@@ -309,6 +309,16 @@ async def test_deleting_the_account_removes_data_but_keeps_shared_history(client
     assert left["is_owner"] is True and left["members"][0]["name"] == "O‘chirilgan foydalanuvchi"
 
 
+async def test_export_is_premium_and_cannot_inject_formulas(client):
+    headers = await sign_in(client)
+    await client.post("/v1/transactions", headers=headers, json={"type": "expense", "amount": 5000, "merchant": "=SUM(A1)", "note": "Non"})
+    assert (await client.get("/v1/export", headers=headers)).status_code == 402
+    await client.post("/v1/premium/apple", headers=headers, json={"signed_transaction": "jws:premium_monthly:orig-0003:30"})
+    data = (await client.get("/v1/export", headers=headers)).json()
+    assert data["filename"] == "karta-nazoratchi-2026-12-03.csv"
+    assert data["csv"].splitlines()[1].split(",")[2:] == ["Chiqim", "5000.00", "UZS", "'=SUM(A1)", "", "", "Non"]
+
+
 def test_equal_split_and_settlement_plan():
     assert gs.split_equal(Decimal("100"), [1, 2, 3]) == {1: Decimal("33.34"), 2: Decimal("33.33"), 3: Decimal("33.33")}
     with pytest.raises(Exception):

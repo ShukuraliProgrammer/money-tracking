@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 from collections import defaultdict
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, UploadFile
 from pydantic import BaseModel, Field
@@ -234,6 +237,50 @@ async def transactions(
         rows = list(await session.scalars(ordered.limit(limit).offset(offset)))
     splits = await gs.split_names(session, [item.id for item in rows])
     return {"items": [tx_out(item, splits.get(item.id)) for item in rows], "total": total}
+
+
+MAX_EXPORT_ROWS = 20000
+
+
+def _csv_cell(value: object) -> str:
+    """Jadval dasturi formulaga aylantirib yubormasligi uchun xavfli boshlanishlar zararsizlantiriladi."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+
+
+@router.get("/export")
+async def export(
+    user: User = Depends(current_user), session: AsyncSession = Depends(get_session), ctx: ApiContext = Depends(get_ctx)
+) -> dict:
+    """Hamma amallar CSV ko‘rinishida (Premium)."""
+    if not premium.is_premium(user, ctx.clock()):
+        raise premium_required("Hisobotni yuklab olish Premium tarifda ishlaydi.")
+    rows = await session.scalars(
+        select(Transaction)
+        .where(Transaction.user_id == user.id)
+        .order_by(Transaction.occurred_at.desc(), Transaction.id.desc())
+        .limit(MAX_EXPORT_ROWS)
+    )
+    tz = ZoneInfo(user.timezone)
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["Sana", "Vaqt", "Tur", "Summa", "Valyuta", "Joy", "Toifa", "Karta", "Izoh"])
+    for item in rows:
+        local = item.occurred_at.astimezone(tz)
+        writer.writerow(
+            [
+                local.strftime("%Y-%m-%d"),
+                local.strftime("%H:%M"),
+                "Kirim" if item.transaction_type == "income" else "Chiqim",
+                f"{item.amount:.2f}",
+                item.currency,
+                _csv_cell(item.merchant),
+                _csv_cell(item.category and item.category.name),
+                f"{item.card.network} *{item.card.last4}" if item.card else "",
+                _csv_cell(item.user_note),
+            ]
+        )
+    return {"filename": f"karta-nazoratchi-{ctx.clock().astimezone(tz):%Y-%m-%d}.csv", "csv": out.getvalue()}
 
 
 @router.post("/transactions")

@@ -292,7 +292,7 @@ Yangi format qo‘shish: namunani `tests/samples.py` ga, kutilgan natijani `test
 - **Kirish:** «Apple bilan kirish» yoki «Telegram orqali kirish». Telegram’da ilova 4 xonali kod ko‘rsatadi, bot shu kodni ko‘rsatib tasdiq so‘raydi; tasdiqlanmaguncha hech kim kira olmaydi.
 - **Amallar:** matn, ovoz (`/v1/parse/voice`) va rasm (`/v1/parse/image`) qoralamaga aylanadi, foydalanuvchi tekshirib saqlaydi.
 - **Guruhlar:** umumiy xarajatlar, kim kimga qancha qarzligi va eng kam o‘tkazmalar rejasi. Ilovasi yo‘q odam ism bilan qo‘shiladi, keyin taklif kodi orqali o‘z o‘rnini egallaydi.
-- **Premium:** App Store obunasi (`premium_monthly`, `premium_yearly`) serverda Apple imzosi bilan tekshiriladi.
+- **Premium:** App Store obunasi (`premium_monthly`, `premium_yearly`) serverda Apple imzosi bilan tekshiriladi; `GET /v1/export` (CSV) faqat Premiumda.
 - `DELETE /v1/me` foydalanuvchining hamma ma’lumotini o‘chiradi; umumiy guruhlarda uning o‘rni «O‘chirilgan foydalanuvchi» bo‘lib qoladi.
 
 Serverda API `docker compose up -d --build` bilan birga ko‘tariladi va faqat `127.0.0.1:8000` da tinglaydi. Internetga chiqarish uchun `.env` ga `API_DOMAIN` yozib, HTTPS bilan ishga tushiring:
@@ -307,7 +307,7 @@ Lokal sinov (`API_DEV_LOGIN=true` bilan `POST /v1/auth/dev` parolsiz kiradi):
 python -m app.api.main
 ```
 
-Sozlamalar `.env.example` ning «Mobil ilova API’si» bo‘limida.
+Sozlamalar `.env.example` ning «Mobil ilova API’si» bo‘limida. Ilovaning o‘zi `mobile/` papkasida (qarang: `mobile/README.md`).
 
 ## Xavfsizlik
 

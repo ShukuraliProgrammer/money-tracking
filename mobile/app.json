@@ -1,0 +1,68 @@
+{
+  "expo": {
+    "name": "Karta nazoratchi",
+    "slug": "karta-nazoratchi",
+    "scheme": "kartanazoratchi",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#080C0A"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "uz.kartanazoratchi.app",
+      "usesAppleSignIn": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleDevelopmentRegion": "uz"
+      }
+    },
+    "android": {
+      "package": "uz.kartanazoratchi.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#0C7A54",
+        "foregroundImage": "./assets/android-icon-foreground.png"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-font",
+      "expo-web-browser",
+      "expo-sharing",
+      "expo-apple-authentication",
+      "expo-iap",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Ovozli xabaringizni yozib olib, xarajat sifatida kiritish uchun mikrofon kerak."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Chek yoki to‘lov ekranini suratga olib, xarajat sifatida kiritish uchun kamera kerak.",
+          "photosPermission": "To‘lov skrinshotini tanlab, xarajat sifatida kiritish uchun rasmlarga ruxsat kerak."
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Guruhga do‘stlaringizni ism bo‘yicha tez qo‘shish uchun kontaktlar kerak. Kontaktlar serverga yuklanmaydi."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}
