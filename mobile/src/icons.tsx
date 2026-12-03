@@ -52,11 +52,27 @@ const PATHS = {
   link: '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1"/><path d="M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>',
   phone: `<rect x="7" y="3" width="10" height="18" rx="2.5"${D}/><path d="M11 17.500h2"/>`,
   ish: `<rect x="3.500" y="7.500" width="17" height="12" rx="2.500"${D}/><path d="M9 7.500V5.500h6v2M3.500 13h17"/>`,
+  cal: '<rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.500 3.500v4M15.500 3.500v4"/>',
+  filter: '<path d="M4 7h9M18.500 7H20M4 17h1.500M11 17h9"/><circle cx="15.75" cy="7" r="2.25"/><circle cx="8.25" cy="17" r="2.25"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  sum: `<path d="M6.500 3.500h11v17l-2.750-1.750L12 20.500l-2.750-1.750L6.500 20.500z"${D}/><path d="M9.500 8.500h5M9.500 12h5"/>`,
   refresh: '<path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300"/><path d="M19.500 4.500v4h-4"/>',
 } as const;
 
 export type IconName = keyof typeof PATHS;
 export const hasIcon = (name: string): name is IconName => name in PATHS;
+
+const FILLED = {
+  tabHome: '<path d="M12 4 4.500 10.300V19.500h4.300v-5.200h6.400v5.200h4.300v-9.200z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
+  tabList: '<rect x="3.5" y="4.25" width="3.5" height="3.5" rx="1.75"/><rect x="9.5" y="4.5" width="11" height="3" rx="1.5"/><rect x="3.5" y="10.25" width="3.5" height="3.5" rx="1.75"/><rect x="9.5" y="10.5" width="11" height="3" rx="1.5"/><rect x="3.5" y="16.25" width="3.5" height="3.5" rx="1.75"/><rect x="9.5" y="16.5" width="11" height="3" rx="1.5"/>',
+  tabStats: '<rect x="3.5" y="11" width="4.6" height="9.5" rx="1.6"/><rect x="9.7" y="3.5" width="4.6" height="17" rx="1.6"/><rect x="15.9" y="7.5" width="4.6" height="13" rx="1.6"/>',
+  tabGroups: '<circle cx="9" cy="7.8" r="3.6"/><path d="M2.500 19.200c0-3.300 2.900-5.700 6.500-5.700s6.500 2.400 6.500 5.700c0 .7-.5 1.300-1.300 1.300H3.800c-.8 0-1.300-.6-1.300-1.300z"/><circle cx="17.3" cy="8.8" r="2.7" opacity=".6"/><path d="M17.300 13.500c2.500 0 4.200 1.800 4.200 4.300 0 .7-.5 1.200-1.200 1.200h-3.200c0-2.100-.8-3.900-2.200-5.200.7-.2 1.500-.3 2.400-.3z" opacity=".6"/>',
+} as const;
+export type TabIconName = keyof typeof FILLED;
+/** Pastki paneldagi to‘ldirilgan belgilar. */
+export function TabIcon({ name, color }: { name: TabIconName; color: string }) {
+  return <SvgXml xml={`<svg viewBox="0 0 24 24" fill="currentColor">${FILLED[name]}</svg>`} width={24} height={24} color={color} />;
+}
 
 export function Icon({ name, size = 22, color, width = 1.9 }: { name: IconName; size?: number; color: string; width?: number }) {
   const xml = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${PATHS[name]}</svg>`;

@@ -1,93 +1,144 @@
 import { useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { TextInput, View } from 'react-native';
 
 import { api, Card as CardT, Category, Tx } from '@/api';
 import { dayKey, dayLabel } from '@/format';
+import { useSheets } from '@/sheets';
 import { useLoad, useTheme } from '@/state';
-import { TxSheet } from '@/txsheet';
-import { Btn, Card, Chip, Field, Screen, Seg, Status, T, TxRow } from '@/ui';
+import { categoryHue } from '@/theme';
+import { B, Btn, Btns, Chip, Chips, Form, GBtn, HeadMain, Lbl, mask, Panel, Screen, Search, Seg, Sheet, Stack, Status, T, TxRow, useM } from '@/ui';
 
-const PAGE = 40;
+const PAGE = 60;
 type Kind = 'all' | 'expense' | 'income';
+type Page = { items: Tx[]; total: number };
 
 export default function Transactions() {
   const theme = useTheme();
-  const params = useLocalSearchParams<{ pending?: string }>();
+  const m = useM();
+  const { show } = useSheets();
+  const params = useLocalSearchParams<{ card?: string; category?: string; q?: string; pending?: string; focus?: string }>();
   const [kind, setKind] = useState<Kind>('all');
   const [cardId, setCardId] = useState<number | null>(null);
-  const [pending, setPending] = useState(params.pending === '1');
+  const [categoryId, setCategoryId] = useState<number | null>(null);
+  const [pending, setPending] = useState(false);
   const [text, setText] = useState('');
-  const [query, setQuery] = useState('');
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
   const [more, setMore] = useState<Tx[]>([]);
-  const [moreBusy, setMoreBusy] = useState(false);
-  const [open, setOpen] = useState<Tx | null>(null);
+  const [busy, setBusy] = useState(false);
+  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
 
-  useEffect(() => { if (params.pending === '1') setPending(true); }, [params.pending]);
+  // Boshqa ekrandan filtr bilan kelinganda (karta, tur, joy) o‘sha filtr qo‘yiladi.
   useEffect(() => {
-    const timer = setTimeout(() => setQuery(text.trim()), 350);
+    if (params.card !== undefined) setCardId(Number(params.card) || null);
+    if (params.category !== undefined) setCategoryId(Number(params.category) || null);
+    if (params.pending !== undefined) setPending(params.pending === '1');
+    if (params.q !== undefined) { setText(params.q); setQ(params.q); }
+    if (params.focus) input.current?.focus();
+  }, [params.card, params.category, params.pending, params.q, params.focus]);
+  useEffect(() => {
+    const timer = setTimeout(() => setQ(text.trim()), 300);
     return () => clearTimeout(timer);
   }, [text]);
 
-  const filters = { type: kind === 'all' ? null : kind, card_id: cardId, pending: pending || null, q: query };
+  const filters = useMemo(() => {
+    const out: Record<string, string | number> = {};
+    if (kind !== 'all') out.type = kind;
+    if (cardId) out.card_id = cardId;
+    if (categoryId) out.category_id = categoryId;
+    if (pending) out.pending = 1;
+    if (q) out.q = q;
+    return out;
+  }, [kind, cardId, categoryId, pending, q]);
   const meta = useLoad(() => Promise.all([api.get<{ cards: CardT[] }>('/cards'), api.get<{ categories: Category[] }>('/categories')]));
-  const list = useLoad(
-    () => api.get<{ items: Tx[]; total: number }>('/transactions', { ...filters, limit: PAGE }),
-    [kind, cardId, pending, query],
-  );
-  // Birinchi sahifa qayta yuklanganda keyingi sahifalar tashlab yuboriladi.
-  useEffect(() => setMore([]), [list.data]);
-  const items = useMemo(() => [...(list.data?.items ?? []), ...more], [list.data, more]);
+  const cards = meta.data?.[0].cards ?? [];
+  const categories = meta.data?.[1].categories ?? [];
+  const list = useLoad(async () => {
+    const [page, waiting] = await Promise.all([api.get<Page>('/transactions', { ...filters, limit: PAGE }), api.get<Page>('/transactions', { pending: 1, limit: 1 })]);
+    setMore([]);
+    return { page, waiting: waiting.total };
+  }, [filters]);
+  const items = useMemo(() => [...(list.data?.page.items ?? []), ...more], [list.data, more]);
+  const total = list.data?.page.total ?? 0;
   const loadMore = async () => {
-    setMoreBusy(true);
+    setBusy(true);
     try {
-      const next = await api.get<{ items: Tx[] }>('/transactions', { ...filters, limit: PAGE, offset: items.length });
+      const next = await api.get<Page>('/transactions', { ...filters, limit: PAGE, offset: items.length });
       setMore([...more, ...next.items]);
-    } catch {
-      // Tugma joyida qoladi, foydalanuvchi qayta bosadi.
     } finally {
-      setMoreBusy(false);
+      setBusy(false);
     }
   };
+
   const days = useMemo(() => {
-    const groups: { key: string; label: string; items: Tx[] }[] = [];
-    for (const tx of items) {
-      const key = dayKey(tx.occurred_at);
-      if (groups[groups.length - 1]?.key !== key) groups.push({ key, label: dayLabel(tx.occurred_at), items: [] });
-      groups[groups.length - 1].items.push(tx);
-    }
-    return groups;
+    const map = new Map<string, Tx[]>();
+    for (const tx of items) map.set(dayKey(tx.occurred_at), [...(map.get(dayKey(tx.occurred_at)) ?? []), tx]);
+    return [...map.values()];
   }, [items]);
-  const cards = meta.data?.[0].cards ?? [];
+  const card = cards.find((item) => item.id === cardId);
+  const category = categories.find((item) => item.id === categoryId);
+  const filtered = !!(cardId || categoryId || pending);
+  const clear = () => { setCardId(null); setCategoryId(null); setPending(false); };
 
   return (
-    <Screen onRefresh={list.reload} refreshing={list.loading && !!list.data} bottom={120}>
-      <T v="h1">Amallar</T>
-      <Field value={text} onChangeText={setText} placeholder="Joy yoki izoh bo‘yicha qidirish" returnKeyType="search" autoCorrect={false} />
-      <Seg value={kind} onChange={setKind} options={[{ key: 'all', label: 'Hammasi' }, { key: 'expense', label: 'Chiqim' }, { key: 'income', label: 'Kirim' }]} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -18 }} contentContainerStyle={{ paddingHorizontal: 18, gap: 8 }}>
-        <Chip label="Izohsiz" icon="pen" on={pending} hue={theme.warn} onPress={() => setPending(!pending)} />
-        {cards.map((card) => <Chip key={card.id} label={`•• ${card.last4}`} on={cardId === card.id} onPress={() => setCardId(cardId === card.id ? null : card.id)} />)}
-      </ScrollView>
+    <Screen tabs onRefresh={list.reload} refreshing={list.loading && !!list.data}
+      header={
+        <HeadMain title="Amallar" right={<GBtn icon="filter" label="Filtrlar" badge={filtered} onPress={() => setOpen(true)} />}
+          sub={list.data ? <>{total} ta amal · <B>{list.data.waiting} tasi</B> izoh kutmoqda</> : undefined} />
+      }>
+      <Stack gap={14}>
+        <Search ref={input} value={text} onChangeText={setText} placeholder="Qidirish: joy yoki izoh" />
+        <Seg<Kind> wide value={kind} onChange={setKind} options={[{ key: 'all', label: 'Hammasi' }, { key: 'expense', label: 'Chiqim' }, { key: 'income', label: 'Kirim' }]} />
+        {filtered && (
+          <Chips>
+            {card && <Chip x label={mask(card)} a11y="Karta filtrini olib tashlash" onPress={() => setCardId(null)} />}
+            {category && <Chip x label={category.name} a11y="Tur filtrini olib tashlash" onPress={() => setCategoryId(null)} />}
+            {pending && <Chip x label="Izoh kutmoqda" a11y="Filtrni olib tashlash" onPress={() => setPending(false)} />}
+          </Chips>
+        )}
+        {!list.data ? <Status loading={list.loading} error={list.error} onRetry={list.reload} /> : days.length === 0 ? (
+          <Panel><T v="hint" center>{filtered || q || kind !== 'all' ? 'Bu filtr bo‘yicha amal topilmadi.' : 'Hali amal yo‘q. Pastdagi «+» bilan birinchisini qo‘shing.'}</T></Panel>
+        ) : days.map((rows) => {
+          const spent = rows.filter((tx) => tx.type === 'expense').reduce((sum, tx) => sum + tx.amount, 0);
+          const earned = rows.filter((tx) => tx.type === 'income').reduce((sum, tx) => sum + tx.amount, 0);
+          return (
+            <Panel list key={dayKey(rows[0].occurred_at)}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: 10, paddingBottom: 4 }}>
+                <T v="h2" style={{ fontSize: 15.5 }}>{dayLabel(rows[0].occurred_at)}</T>
+                <T v="hint">{[spent ? m(spent, '−') : null, earned ? m(earned, '+') : null].filter(Boolean).join(' · ')}</T>
+              </View>
+              {rows.map((tx) => <TxRow key={tx.id} tx={tx} onPress={() => show({ kind: 'tx', tx })} />)}
+            </Panel>
+          );
+        })}
+        {items.length < total && <Btn kind="soft" size="md" title="Yana ko‘rsatish" busy={busy} onPress={() => void loadMore()} />}
+      </Stack>
 
-      {!list.data ? <Status loading={list.loading} error={list.error} onRetry={list.reload} /> : days.length === 0 ? (
-        <Status empty={query || pending || cardId || kind !== 'all' ? 'Bu shartlarga mos amal topilmadi.' : 'Hali amal yo‘q. Pastdagi «+» tugmasi bilan qo‘shing.'} />
-      ) : (
-        <>
-          {days.map((day) => (
-            <View key={day.key} style={{ gap: 6 }}>
-              <T v="cap" color={theme.fg2} style={{ marginLeft: 4 }}>{day.label.toUpperCase()}</T>
-              <Card pad={14} style={{ paddingVertical: 6 }}>
-                {day.items.map((tx) => <TxRow key={tx.id} tx={tx} onPress={() => setOpen(tx)} />)}
-              </Card>
-            </View>
-          ))}
-          {list.data.total > items.length && (
-            <Btn kind="ghost" title={`Yana ko‘rsatish (${list.data.total - items.length})`} busy={moreBusy} onPress={loadMore} />
-          )}
-        </>
-      )}
-      <TxSheet tx={open} categories={meta.data?.[1].categories ?? []} onClose={() => setOpen(null)} />
+      <Sheet open={open} onClose={() => setOpen(false)} title="Filtrlar" onOk={() => setOpen(false)}>
+        <Form>
+          <View>
+            <Lbl>Karta</Lbl>
+            <Chips>
+              <Chip label="Barchasi" on={!cardId} onPress={() => setCardId(null)} />
+              {cards.map((item) => <Chip key={item.id} label={mask(item)} on={cardId === item.id} onPress={() => setCardId(item.id)} />)}
+            </Chips>
+          </View>
+          <View>
+            <Lbl>Tur</Lbl>
+            <Chips>
+              <Chip label="Izoh kutmoqda" on={pending} hue={theme.warn} onPress={() => setPending(!pending)} />
+              {categories.map((item) => (
+                <Chip key={item.id} label={item.name} on={categoryId === item.id} hue={theme.hue[categoryHue(item.name)]} onPress={() => setCategoryId(categoryId === item.id ? null : item.id)} />
+              ))}
+            </Chips>
+          </View>
+          <Btns>
+            <Btn title="Ko‘rsatish" onPress={() => setOpen(false)} />
+            <Btn kind="soft" title="Filtrlarni tozalash" onPress={() => { clear(); setOpen(false); }} />
+          </Btns>
+        </Form>
+      </Sheet>
     </Screen>
   );
 }

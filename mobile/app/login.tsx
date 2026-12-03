@@ -2,12 +2,12 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Linking from 'expo-linking';
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 
 import { api, ApiError, Session } from '@/api';
 import { Icon } from '@/icons';
 import { useApp, useTheme } from '@/state';
-import { Btn, Card, Screen, T } from '@/ui';
+import { Btn, Btns, Note, Panel, Screen, Stack, T } from '@/ui';
 import { F } from '@/theme';
 
 type TelegramLogin = { nonce: string; code: string; url: string };
@@ -71,45 +71,43 @@ export default function Login() {
   const withDev = () => run('dev', async () => signIn(await api.post<Session>('/auth/dev', {})));
 
   return (
-    <Screen bottom={24}>
-      <View style={{ alignItems: 'center', gap: 14, paddingTop: 44, paddingBottom: 10 }}>
-        <LinearGradient colors={[theme.logoA, theme.logoB]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ width: 92, height: 92, borderRadius: 28, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name="logo" size={56} color="#FFFFFF" width={2.2} />
-        </LinearGradient>
-        <T v="h1" center>Karta nazoratchi</T>
-        <T center color={theme.fg2} style={{ maxWidth: 300 }}>Kartadagi kirim va chiqimlar, statistika va do‘stlar bilan umumiy xarajatlar bir joyda.</T>
-      </View>
-
-      {telegram ? (
-        <Card style={{ gap: 14, alignItems: 'center' }}>
-          <T v="cap" color={theme.fg2}>TASDIQLASH KODI</T>
-          <T style={{ fontFamily: F.d7, fontSize: 44, lineHeight: 52, letterSpacing: 8 }} color={theme.accent}>{telegram.code}</T>
-          <T center color={theme.fg2}>Telegram botni oching. Bot xuddi shu kodni ko‘rsatsa, «Ha, bu men» tugmasini bosing.</T>
-          <Btn title="Telegramni ochish" icon="tg" onPress={() => void Linking.openURL(telegram.url)} style={{ alignSelf: 'stretch' }} />
-          <Btn kind="ghost" small title="Bekor qilish" onPress={() => setTelegram(null)} />
-        </Card>
-      ) : (
-        <View style={{ gap: 12, marginTop: 8 }}>
-          {appleReady && (
-            <AppleAuthentication.AppleAuthenticationButton
-              buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
-              buttonStyle={theme.dark ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
-              cornerRadius={18}
-              style={{ height: 52 }}
-              onPress={withApple}
-            />
-          )}
-          <Btn kind={appleReady ? 'soft' : 'primary'} icon="tg" title="Telegram orqali kirish" busy={busy === 'tg'} onPress={withTelegram} />
-          {DEV && <Btn kind="ghost" title="Sinov rejimida kirish" busy={busy === 'dev'} onPress={withDev} testID="dev-login" />}
+    <Screen>
+      <Stack gap={18}>
+        <View style={{ alignItems: 'center', gap: 14, paddingTop: 56, paddingBottom: 6 }}>
+          <LinearGradient colors={[theme.logoA, theme.logoB]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ width: 92, height: 92, borderRadius: 28, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="logo" size={56} color="#FFFFFF" width={2.2} />
+          </LinearGradient>
+          <T v="h1" center>Karta nazoratchi</T>
+          <T v="sub" center style={{ maxWidth: 300 }}>Kartadagi kirim va chiqimlar, statistika va do‘stlar bilan umumiy xarajatlar bir joyda.</T>
         </View>
-      )}
 
-      {error && <T center color={theme.neg}>{error}</T>}
+        {telegram ? (
+          <Panel style={{ gap: 12, alignItems: 'center' }}>
+            <T v="hint">Tasdiqlash kodi</T>
+            <Text style={{ fontFamily: F.d7, fontSize: 44, lineHeight: 52, letterSpacing: 8, color: theme.accent }}>{telegram.code}</Text>
+            <T v="sub" center>Telegram botni oching. Bot xuddi shu kodni ko‘rsatsa, «Ha, bu men» tugmasini bosing.</T>
+            <Btn title="Telegramni ochish" icon="tg" onPress={() => void Linking.openURL(telegram.url)} style={{ alignSelf: 'stretch' }} />
+            <Btn kind="soft" size="md" title="Bekor qilish" onPress={() => setTelegram(null)} style={{ alignSelf: 'stretch' }} />
+          </Panel>
+        ) : (
+          <Btns>
+            {appleReady && (
+              <AppleAuthentication.AppleAuthenticationButton
+                buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+                buttonStyle={theme.dark ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+                cornerRadius={26}
+                style={{ height: 52 }}
+                onPress={withApple}
+              />
+            )}
+            <Btn kind={appleReady ? 'soft' : 'primary'} icon="tg" title="Telegram orqali kirish" busy={busy === 'tg'} onPress={withTelegram} />
+            {DEV && <Btn kind="soft" title="Sinov rejimida kirish" busy={busy === 'dev'} onPress={withDev} testID="dev-login" />}
+          </Btns>
+        )}
 
-      <Card hue={theme.accent} style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start', marginTop: 6 }}>
-        <Icon name="shield" size={22} color={theme.accent} />
-        <T v="small" color={theme.fg2} style={{ flex: 1 }}>Ilova karta raqami, CVV, PIN yoki SMS kodni hech qachon so‘ramaydi. Kartaning faqat oxirgi 4 raqami saqlanadi.</T>
-      </Card>
+        {error ? <T v="hint" center color={theme.neg}>{error}</T> : null}
+        <Note>Ilova karta raqami, CVV, PIN yoki SMS kodni hech qachon so‘ramaydi. Kartaning faqat oxirgi 4 raqami saqlanadi.</Note>
+      </Stack>
     </Screen>
   );
 }

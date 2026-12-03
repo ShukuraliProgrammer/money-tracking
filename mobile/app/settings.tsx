@@ -1,145 +1,106 @@
-import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { api, ApiError, User } from '@/api';
 import { exportCsv } from '@/export';
 import { longDate } from '@/format';
 import { Icon } from '@/icons';
+import { useSheets } from '@/sheets';
 import { ThemePref, useApp, useTheme } from '@/state';
-import { tint } from '@/theme';
-import { Avatar, Btn, Card, Divider, Field, Header, Row, Screen, Seg, Sheet, T, Toggle } from '@/ui';
-
-const PLAN_NAME = { free: 'Bepul tarif', month: 'Premium · oylik', year: 'Premium · yillik' };
+import { F } from '@/theme';
+import { Av, Btn, HeadDetail, Ic, LinkBtn, Panel, Row, Screen, SecH, Seg, Stack, Sw, T, Tag, TCard, TcFoot, TcHead, Track } from '@/ui';
 
 export default function Settings() {
   const theme = useTheme();
   const router = useRouter();
+  const { show } = useSheets();
   const { user, setUser, themePref, setThemePref, hide, setHide, signOut, ask, toast } = useApp();
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   if (!user) return null;
 
-  const patch = async (body: Record<string, unknown>) => setUser(await api.patch<User>('/me', body));
-  const saveName = async () => {
-    setBusy('name');
-    setError(null);
+  const notify = async () => {
     try {
-      await patch({ name: name.trim() });
-      setEditing(false);
+      setUser(await api.patch<User>('/me', { notifications: !user.notifications }));
     } catch (caught) {
-      setError((caught as Error).message);
-    } finally {
-      setBusy(null);
+      toast((caught as Error).message);
     }
   };
   const download = async () => {
     if (!user.premium) return router.push('/premium');
-    setBusy('export');
+    if (busy) return;
+    setBusy(true);
     try {
       await exportCsv();
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 402) router.push('/premium');
       else toast(caught instanceof ApiError ? caught.message : 'Faylni tayyorlab bo‘lmadi.');
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
   const logout = async () => {
-    if (await ask({ title: 'Hisobdan chiqasizmi?', message: 'Ma’lumotlaringiz serverda saqlanib qoladi. Qayta kirsangiz, hammasi joyida bo‘ladi.', ok: 'Chiqish' })) await signOut(true);
+    if (await ask({ title: 'Hisobdan chiqasizmi?', message: 'Ma’lumotlaringiz saqlanib qoladi. Qayta kirsangiz, hammasi joyida bo‘ladi.', ok: 'Chiqish' })) await signOut(true);
   };
-  const wipe = async () => {
-    const sure = await ask({
-      title: 'Hamma ma’lumot o‘chirilsinmi?', danger: true, ok: 'Butunlay o‘chirish',
-      message: 'Hisobingiz, kartalar, amallar va izohlar butunlay o‘chadi. Umumiy guruhlarda ismingiz «O‘chirilgan foydalanuvchi» bo‘lib qoladi. Buni qaytarib bo‘lmaydi.',
-    });
-    if (!sure) return;
-    try {
-      await api.del('/me');
-      await signOut();
-    } catch (caught) {
-      toast((caught as Error).message);
-    }
-  };
-  const ai = Math.min(user.usage.ai, user.limits.ai_monthly);
+  const chev = <Icon name="chev" size={20} color={theme.fg3} width={1.8} />;
+  const used = user.usage.ai, limit = user.limits.ai_monthly;
 
   return (
-    <Screen>
-      <Header title="Sozlamalar" />
-      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-        <Avatar name={user.name || 'Men'} me size={56} />
-        <View style={{ flex: 1 }}>
-          <T v="h3" lines={1}>{user.name || 'Ism kiritilmagan'}</T>
-          <T v="small" color={theme.fg2} lines={1}>
-            {[user.telegram ? (user.username ? `Telegram: @${user.username}` : 'Telegram') : null, user.apple ? 'Apple' : null].filter(Boolean).join(' · ')}
-          </T>
-        </View>
-        <Btn small kind="soft" title="Tahrirlash" onPress={() => { setName(user.name); setError(null); setEditing(true); }} />
-      </Card>
+    <Screen deep header={<HeadDetail title="Sozlamalar" />}>
+      <Stack gap={16}>
+        <Panel style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <Av name={user.name} me size={58} />
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text numberOfLines={1} style={{ fontFamily: F.d6, fontSize: 19, color: theme.fg }}>{user.name}</Text>
+            <T v="hint" lines={1}>{user.username ? `@${user.username}` : user.apple ? 'Apple orqali kirilgan' : 'Telegram orqali kirilgan'}</T>
+            <Tag warn={user.premium} quiet={!user.premium}>{user.premium ? 'Premium' : 'Bepul tarif'}</Tag>
+          </View>
+          <LinkBtn title="Tahrirlash" onPress={() => show({ kind: 'profile' })} />
+        </Panel>
 
-      <Card hue={theme.accent} onPress={() => router.push('/premium')} style={{ gap: 12 }} label="Premium">
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: tint(theme.accent, 0.2), alignItems: 'center', justifyContent: 'center' }}>
-            <Icon name="crown" size={24} color={theme.accent} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <T v="h3">{PLAN_NAME[user.plan]}</T>
-            <T v="small" color={theme.fg2}>{user.premium ? (user.until ? `${longDate(user.until)} gacha faol` : 'Faol') : 'Ovoz, rasm, guruh va kartalar cheksiz'}</T>
-          </View>
-          <Icon name="chev" size={18} color={theme.accent} width={2} />
-        </View>
-        {!user.premium && (
-          <View style={{ gap: 6 }}>
-            <View style={{ height: 6, borderRadius: 3, backgroundColor: tint(theme.accent, 0.18), overflow: 'hidden' }}>
-              <View style={{ width: `${(ai / Math.max(1, user.limits.ai_monthly)) * 100}%`, height: '100%', backgroundColor: theme.accent, borderRadius: 3 }} />
+        <TCard hue={theme.warn}>
+          <TcHead icon="crown" hue={theme.warn} onPress={() => router.push('/premium')} right={chev}
+            title={user.premium ? 'Premium faol' : 'Premium'}
+            sub={user.premium ? `${user.plan === 'year' ? 'Yillik' : 'Oylik'} tarif${user.until ? ` · ${longDate(user.until)} gacha` : ''}` : 'Ovoz, rasm, guruh va kartalar cheksiz'} />
+          {!user.premium && (
+            <>
+              <View>
+                <Track onCard hue={theme.warn} pct={limit ? (used / limit) * 100 : 0} />
+                <TcFoot left="Ovoz va rasm bilan qo‘shish" right={`${used} / ${limit} · bu oy`} />
+              </View>
+              <Btn kind="hue" hue={theme.warn} size="md" title="Premiumga o‘tish" onPress={() => router.push('/premium')} />
+            </>
+          )}
+        </TCard>
+
+        <View>
+          <SecH title="Ilova" />
+          <Panel list>
+            <Row left={<Ic icon="globe" hue={theme.hue.inv} />} title="Til" onPress={() => show({ kind: 'lang' })} chev right={<T v="sub">O‘zbekcha</T>} />
+            <Row left={<Ic icon="moon" hue={theme.hue.uy} />} title="Ko‘rinish" />
+            <View style={{ paddingBottom: 10 }}>
+              <Seg<ThemePref> wide value={themePref} onChange={setThemePref} options={[{ key: 'system', label: 'Tizim' }, { key: 'light', label: 'Yorug‘' }, { key: 'dark', label: 'Tungi' }]} />
             </View>
-            <T v="small" color={theme.fg2}>Ovoz va rasm: bu oy {ai}/{user.limits.ai_monthly} ishlatildi</T>
-          </View>
-        )}
-      </Card>
-
-      <Card pad={14} style={{ gap: 4 }}>
-        <Row icon="globe" title="Til" sub="O‘zbekcha" hue={theme.hue.inv} />
-        <Divider />
-        <View style={{ gap: 10, paddingVertical: 8 }}>
-          <Row icon="moon" title="Ko‘rinish" hue={theme.hue.p2p} />
-          <Seg<ThemePref> value={themePref} onChange={setThemePref} options={[{ key: 'system', label: 'Tizim' }, { key: 'light', label: 'Yorug‘' }, { key: 'dark', label: 'Tungi' }]} />
+            <Row left={<Ic icon="eye" hue={theme.hue.p2p} />} title="Summalarni yashirish" sub="Ekranda summalar xira ko‘rinadi" role="switch" checked={hide}
+              onPress={() => setHide(!hide)} right={<Sw on={hide} />} />
+            <Row left={<Ic icon="bell" hue={theme.hue.ovq} />} title="Eslatmalar" sub="Izohsiz amallar haqida eslatadi" role="switch" checked={user.notifications}
+              onPress={() => void notify()} right={<Sw on={user.notifications} />} />
+          </Panel>
         </View>
-        <Divider />
-        <Row icon="eyeoff" title="Summalarni yashirish" hue={theme.hue.bosh} right={<Toggle label="Summalarni yashirish" value={hide} onChange={setHide} />} />
-        {user.telegram && (
-          <>
-            <Divider />
-            <Row icon="bell" title="Hisobot eslatmalari" sub="Telegram bot orqali yuboriladi" hue={theme.hue.uy}
-              right={<Toggle label="Hisobot eslatmalari" value={user.notifications} onChange={(value) => void patch({ notifications: value }).catch((caught) => toast((caught as Error).message))} />} />
-          </>
-        )}
-      </Card>
 
-      <Card pad={14} style={{ gap: 4 }}>
-        <Row icon="wallet" title="Kartalarim" sub={`${user.usage.cards} ta karta`} hue={theme.hue.ovq} onPress={() => router.push('/cards')} />
-        <Divider />
-        <Row icon="dl" title="Hisobotni yuklab olish" sub={busy === 'export' ? 'Tayyorlanmoqda…' : 'Hamma amallar CSV faylda'} hue={theme.hue.maosh} onPress={download}
-          right={user.premium ? undefined : <View style={{ backgroundColor: theme.accentSoft, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 }}><T v="cap" color={theme.accent}>PREMIUM</T></View>} />
-        <Divider />
-        <Row icon="shield" title="Maxfiylik" sub="Qanday ma’lumot saqlanadi" hue={theme.hue.qol} onPress={() => router.push('/privacy')} />
-      </Card>
-
-      <Card pad={14} style={{ gap: 4 }}>
-        <Row icon="out" title="Hisobdan chiqish" hue={theme.fg2} onPress={logout} />
-        <Divider />
-        <Row icon="trash" title="Ma’lumotlarimni o‘chirish" sub="Hisob va hamma yozuvlar butunlay o‘chadi" danger onPress={wipe} />
-      </Card>
-      <T v="small" center color={theme.fg3}>Karta nazoratchi · {Constants.expoConfig?.version ?? '1.0.0'}</T>
-
-      <Sheet open={editing} onClose={() => setEditing(false)} title="Profil">
-        <Field label="ISM" value={name} onChangeText={setName} maxLength={64} autoFocus placeholder="Ismingiz" />
-        {error && <T color={theme.neg}>{error}</T>}
-        <Btn title="Saqlash" busy={busy === 'name'} disabled={!name.trim()} onPress={saveName} />
-      </Sheet>
+        <View>
+          <SecH title="Ma’lumotlar" />
+          <Panel list>
+            <Row left={<Ic icon="wallet" />} title="Kartalarim" sub={`${user.usage.cards} ta karta · faqat oxirgi 4 raqam`} chev onPress={() => show({ kind: 'cards' })} testID="cards-row" />
+            <Row left={<Ic icon="dl" hue={theme.hue.qol} />} title="Hisobotni yuklab olish" sub="Excel uchun jadval" chev onPress={() => void download()}
+              right={user.premium ? undefined : <Tag warn>Premium</Tag>} />
+            <Row left={<Ic icon="shield" hue={theme.hue.maosh} />} title="Maxfiylik" sub="Ilova nimani so‘ramaydi" chev onPress={() => show({ kind: 'privacy' })} />
+            <Row left={<Ic icon="trash" hue={theme.neg} />} title="Ma’lumotlarimni o‘chirish" sub="Hammasi butunlay o‘chadi" chev onPress={() => show({ kind: 'wipe' })} />
+            <Row left={<Ic icon="out" hue={theme.hue.bosh} />} title="Hisobdan chiqish" chev onPress={() => void logout()} />
+          </Panel>
+        </View>
+        <T v="s" center color={theme.fg3}>Karta nazoratchi · 1.0</T>
+      </Stack>
     </Screen>
   );
 }

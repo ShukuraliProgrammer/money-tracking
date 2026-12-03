@@ -1,328 +1,604 @@
+import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleProp, Text,
-  TextInput, TextInputProps, TextStyle, View, ViewStyle,
+  AccessibilityInfo, ActivityIndicator, Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView,
+  StyleProp, Text, TextInput, TextInputProps, TextStyle, View, ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
-import { ApiError, Category, Tx } from './api';
-import { dateLabel, initials, num, unit } from './format';
+import { ApiError, Card as CardT, Category, Tx } from './api';
+import { num } from './format';
 import { hasIcon, Icon, IconName } from './icons';
 import { useApp, useTheme } from './state';
-import { categoryHue, F, isStandardCategory, R, tint } from './theme';
+import { categoryHue, F, isStandardCategory, mix, R, Theme, tint } from './theme';
 
+/* ---------- matn ---------- */
 const VARIANTS = {
-  h1: { fontFamily: F.d7, fontSize: 28, lineHeight: 34 },
-  h2: { fontFamily: F.d6, fontSize: 21, lineHeight: 27 },
-  h3: { fontFamily: F.d6, fontSize: 17, lineHeight: 22 },
-  body: { fontFamily: F.b4, fontSize: 15, lineHeight: 21 },
+  h1: { fontFamily: F.d7, fontSize: 28, lineHeight: 32, letterSpacing: -0.3 },
+  wm: { fontFamily: F.d6, fontSize: 21, lineHeight: 26 },
+  h2: { fontFamily: F.d6, fontSize: 17, lineHeight: 22 },
+  dh: { fontFamily: F.d6, fontSize: 18, lineHeight: 24 },
+  body: { fontFamily: F.b4, fontSize: 15, lineHeight: 22 },
   med: { fontFamily: F.b5, fontSize: 15, lineHeight: 21 },
-  small: { fontFamily: F.b4, fontSize: 13, lineHeight: 18 },
-  cap: { fontFamily: F.b6, fontSize: 12, lineHeight: 16, letterSpacing: 0.4 },
+  sub: { fontFamily: F.b4, fontSize: 14.5, lineHeight: 20 },
+  hint: { fontFamily: F.b4, fontSize: 13, lineHeight: 18 },
+  s: { fontFamily: F.b4, fontSize: 12.5, lineHeight: 17 },
+  lbl: { fontFamily: F.d6, fontSize: 14.5, lineHeight: 20 },
 } satisfies Record<string, TextStyle>;
-
 type TProps = { v?: keyof typeof VARIANTS; color?: string; style?: StyleProp<TextStyle>; lines?: number; children: React.ReactNode; center?: boolean };
 export function T({ v = 'body', color, style, lines, children, center }: TProps) {
   const theme = useTheme();
+  const fallback = v === 'hint' || v === 's' || v === 'sub' ? theme.fg2 : theme.fg;
+  return <Text numberOfLines={lines} style={[VARIANTS[v], { color: color ?? fallback }, center && { textAlign: 'center' }, style]}>{children}</Text>;
+}
+/** Sarlavha ostidagi matn ichidagi ajratilgan son. */
+export const B = ({ children }: { children: React.ReactNode }) => {
+  const theme = useTheme();
+  return <Text style={{ fontFamily: F.d6, color: theme.fg }}>{children}</Text>;
+};
+
+/** Summalarni yozish: «Summalarni yashirish» yoqilgan bo‘lsa nuqtalar chiqadi. */
+export function useM() {
+  const { hide } = useApp();
+  return (value: number, sign?: boolean | '+' | '−') => {
+    if (hide) return '•••';
+    const prefix = sign === true ? (value > 0 ? '+' : value < 0 ? '−' : '') : sign || '';
+    return prefix + num(Math.abs(value));
+  };
+}
+
+/* ---------- harakat ---------- */
+let reduceMotion = false;
+AccessibilityInfo.isReduceMotionEnabled().then((value) => { reduceMotion = value; }).catch(() => null);
+const EASE = Easing.bezier(0.2, 0.8, 0.2, 1);
+
+/** Bloklar ekranga navbat bilan pastdan ko‘tarilib kiradi. */
+function Rise({ index, children }: { index: number; children: React.ReactNode }) {
+  const value = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
+  useEffect(() => {
+    if (reduceMotion) return;
+    Animated.timing(value, { toValue: 1, duration: 550, delay: 40 + Math.min(index, 7) * 70, easing: EASE, useNativeDriver: true }).start();
+  }, [value, index]);
   return (
-    <Text numberOfLines={lines} style={[VARIANTS[v], { color: color ?? theme.fg }, center && { textAlign: 'center' }, style]}>
+    <Animated.View style={{ opacity: value, transform: [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [22, 0] }) }] }}>
       {children}
-    </Text>
+    </Animated.View>
+  );
+}
+export function Stack({ children, gap = 22 }: { children: React.ReactNode; gap?: number }) {
+  return (
+    <View style={{ gap }}>
+      {React.Children.toArray(children).filter(Boolean).map((child, index) => <Rise key={(child as React.ReactElement).key ?? index} index={index}>{child}</Rise>)}
+    </View>
+  );
+}
+/** Brauzerda maydon atrofidagi standart chiziq chiqmasin: fokus rangini maydonning o‘zi ko‘rsatadi. */
+export const noRing = Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null;
+const pressed = (state: { pressed: boolean }) => ({ transform: [{ scale: state.pressed ? 0.97 : 1 }] });
+
+/* ---------- ekran ---------- */
+function Glow() {
+  const theme = useTheme();
+  const [color, alpha] = [theme.glow.replace(/,[^,]+\)$/, ',1)'), Number(theme.glow.match(/,([\d.]+)\)$/)?.[1] ?? 0.3)];
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 440 }}>
+      <Svg width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 100 100">
+        <Defs>
+          <RadialGradient id="glow" cx="50" cy="0" rx="120" ry="100" fx="50" fy="0" gradientUnits="userSpaceOnUse">
+            <Stop offset="0" stopColor={color} stopOpacity={alpha} />
+            <Stop offset="0.72" stopColor={color} stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Rect x="0" y="0" width="100" height="100" fill="url(#glow)" />
+      </Svg>
+    </View>
   );
 }
 
-type ScreenProps = { children: React.ReactNode; scroll?: boolean; onRefresh?: () => void; refreshing?: boolean; pad?: number; bottom?: number; top?: boolean };
-export function Screen({ children, scroll = true, onRefresh, refreshing = false, pad = 18, bottom = 32, top = true }: ScreenProps) {
+type ScreenProps = { children: React.ReactNode; deep?: boolean; scroll?: boolean; onRefresh?: () => void; refreshing?: boolean; tabs?: boolean; header?: React.ReactNode };
+/** Bitta telefon kengligidagi ustun; yuqorida zumrad nur (ichki sahifalarda nur yo‘q). */
+export function Screen({ children, deep, scroll = true, onRefresh, refreshing = false, tabs, header }: ScreenProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const style = { paddingHorizontal: pad, paddingTop: (top ? insets.top : 0) + 10, paddingBottom: insets.bottom + bottom, gap: 14 };
+  const inner: ViewStyle = { paddingHorizontal: 16, paddingBottom: insets.bottom + (tabs ? 132 : 36), maxWidth: 440, width: '100%', alignSelf: 'center' };
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
+      {!deep && <Glow />}
+      <View style={{ height: insets.top }} />
       {scroll ? (
         <ScrollView
-          contentContainerStyle={[style, { maxWidth: 560, width: '100%', alignSelf: 'center' }]}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
+          contentContainerStyle={inner} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
           refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent} /> : undefined}
         >
+          {header}
           {children}
         </ScrollView>
-      ) : (
-        <View style={[style, { flex: 1, maxWidth: 560, width: '100%', alignSelf: 'center' }]}>{children}</View>
-      )}
+      ) : <View style={[inner, { flex: 1 }]}>{header}{children}</View>}
     </View>
   );
 }
 
-export function Header({ title, right, back = true }: { title: string; right?: React.ReactNode; back?: boolean }) {
+export function Glass({ children, style }: { children?: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   const theme = useTheme();
+  return (
+    <BlurView intensity={36} tint={theme.dark ? 'dark' : 'light'} style={[{ backgroundColor: theme.glass, borderWidth: 1, borderColor: theme.glassLine, overflow: 'hidden' }, style]}>
+      {children}
+    </BlurView>
+  );
+}
+
+export function GBtn({ icon, onPress, label, acc, badge }: { icon: IconName; onPress: () => void; label: string; acc?: boolean; badge?: boolean }) {
+  const theme = useTheme();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4} style={pressed}>
+      <Glass style={{ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name={icon} size={22} color={acc ? theme.accent : theme.fg} width={icon === 'back' ? 2.2 : 1.8} />
+        {badge && <View style={{ position: 'absolute', top: 10, right: 10, width: 9, height: 9, borderRadius: 5, backgroundColor: theme.accent }} />}
+      </Glass>
+    </Pressable>
+  );
+}
+
+/** Asosiy bo‘lim sarlavhasi: katta nom, o‘ngda tugmalar, ostida bir qatorli xulosa. */
+export function HeadMain({ title, sub, right, brand }: { title: string; sub?: React.ReactNode; right?: React.ReactNode; brand?: boolean }) {
+  const theme = useTheme();
+  return (
+    <View style={{ gap: 4, paddingTop: 22, marginBottom: 18 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46 }}>
+        {brand && (
+          <LinearGradient colors={[theme.logoA, theme.logoB]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="logo" size={20} color="#FFFFFF" width={2.2} />
+          </LinearGradient>
+        )}
+        <T v={brand ? 'wm' : 'h1'} lines={1} style={{ flex: 1 }}>{title}</T>
+        {right}
+      </View>
+      {sub ? <T v="sub" style={{ marginHorizontal: 2 }}>{sub}</T> : null}
+    </View>
+  );
+}
+/** Ichki sahifa sarlavhasi: orqaga tugmasi, o‘rtada nom. */
+export function HeadDetail({ title, right, onBack }: { title: string; right?: React.ReactNode; onBack?: () => void }) {
   const router = useRouter();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}>
-      {back && (
-        <IconBtn name="back" label="Orqaga" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
-      )}
-      <T v="h2" style={{ flex: 1 }} lines={1}>{title}</T>
-      {right}
-      {!right && back && <View style={{ width: 0 }} />}
-      <View style={{ position: 'absolute', width: 0, height: 0, backgroundColor: theme.bg }} />
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 10, paddingBottom: 16, marginBottom: 4 }}>
+      <GBtn icon="back" label="Orqaga" onPress={onBack ?? (() => (router.canGoBack() ? router.back() : router.replace('/')))} />
+      <T v="dh" center lines={1} style={{ flex: 1 }}>{title}</T>
+      {right ?? <View style={{ width: 46 }} />}
     </View>
   );
 }
-
-type CardProps = { children: React.ReactNode; style?: StyleProp<ViewStyle>; hue?: string; onPress?: () => void; pad?: number; label?: string };
-export function Card({ children, style, hue, onPress, pad = 18, label }: CardProps) {
-  const theme = useTheme();
-  const base: ViewStyle = {
-    backgroundColor: hue ? tint(hue, theme.dark ? 0.14 : 0.1) : theme.card,
-    borderRadius: R.card, padding: pad, borderWidth: 1, borderColor: hue ? tint(hue, 0.22) : theme.dark ? theme.line : 'transparent',
-  };
-  if (!onPress) return <View style={[base, style]}>{children}</View>;
+export function SecH({ title, right }: { title: string; right?: React.ReactNode }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [base, pressed && { opacity: 0.8 }, style]}>
-      {children}
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginHorizontal: 4, marginBottom: 10 }}>
+      <T v="h2">{title}</T>
+      {typeof right === 'string' ? <T v="hint">{right}</T> : right}
+    </View>
+  );
+}
+export function LinkBtn({ title, onPress }: { title: string; onPress: () => void }) {
+  const theme = useTheme();
+  return <Pressable accessibilityRole="button" hitSlop={10} onPress={onPress}><Text style={{ fontFamily: F.b6, fontSize: 13.5, color: theme.accent }}>{title}</Text></Pressable>;
+}
+
+/* ---------- kartalar ---------- */
+const shadowOf = (theme: Theme): ViewStyle => ({ boxShadow: theme.cardShadow } as ViewStyle);
+
+export function SPill({ icon, hue, value, label, onPress }: { icon: IconName; hue: string; value: string; label: string; onPress?: () => void }) {
+  const theme = useTheme();
+  return (
+    <Pressable disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined} onPress={onPress}
+      style={(state) => [{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60, paddingVertical: 8, paddingLeft: 14, paddingRight: 16, borderRadius: 999, backgroundColor: theme.card }, shadowOf(theme), pressed(state)]}>
+      <Icon name={icon} size={24} color={mix(hue, 0.86, theme.fg)} />
+      <View style={{ flex: 1 }}>
+        <Text numberOfLines={1} style={{ fontFamily: F.d7, fontSize: 17, lineHeight: 21, color: theme.fg }}>{value}</Text>
+        <Text numberOfLines={1} style={{ fontFamily: F.b4, fontSize: 12, lineHeight: 15, color: theme.fg2 }}>{label}</Text>
+      </View>
     </Pressable>
   );
 }
 
-type BtnProps = {
-  title: string; onPress: () => void; kind?: 'primary' | 'soft' | 'ghost' | 'danger'; icon?: IconName; busy?: boolean;
-  disabled?: boolean; small?: boolean; style?: StyleProp<ViewStyle>; testID?: string;
-};
-export function Btn({ title, onPress, kind = 'primary', icon, busy, disabled, small, style, testID }: BtnProps) {
+export function Panel({ children, list, style }: { children: React.ReactNode; list?: boolean; style?: StyleProp<ViewStyle> }) {
   const theme = useTheme();
-  const colors = {
-    primary: [theme.accent, theme.accentFg],
-    soft: [theme.accentSoft, theme.accent],
-    ghost: [theme.card2, theme.fg],
-    danger: [tint(theme.neg, 0.14), theme.neg],
-  }[kind];
-  const off = disabled || busy;
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: !!off, busy: !!busy }}
-      disabled={off}
-      onPress={onPress}
-      style={({ pressed }) => [{
-        backgroundColor: colors[0], minHeight: small ? 40 : 52, borderRadius: small ? 14 : 18, paddingHorizontal: small ? 14 : 20,
-        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: off ? 0.5 : pressed ? 0.82 : 1,
-      }, style]}
-    >
-      {busy ? <ActivityIndicator color={colors[1]} /> : icon && <Icon name={icon} size={small ? 18 : 20} color={colors[1]} />}
-      <Text style={{ fontFamily: F.b6, fontSize: small ? 14 : 16, color: colors[1] }}>{title}</Text>
-    </Pressable>
-  );
+  return <View style={[{ backgroundColor: theme.card, borderRadius: R.card, paddingHorizontal: 18, paddingVertical: list ? 6 : 16 }, shadowOf(theme), style]}>{children}</View>;
 }
-
-export function IconBtn({ name, onPress, label, color, bg, size = 44 }: { name: IconName; onPress: () => void; label: string; color?: string; bg?: string; size?: number }) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={6}
-      style={({ pressed }) => ({
-        width: size, height: size, borderRadius: size / 2, backgroundColor: bg ?? theme.card, alignItems: 'center', justifyContent: 'center',
-        borderWidth: 1, borderColor: theme.dark ? theme.line : 'transparent', opacity: pressed ? 0.7 : 1,
-      })}
-    >
-      <Icon name={name} size={size * 0.46} color={color ?? theme.fg} width={2} />
-    </Pressable>
-  );
-}
-
-export function Chip({ label, on, onPress, hue, icon }: { label: string; on?: boolean; onPress?: () => void; hue?: string; icon?: IconName }) {
+/** O‘z rangida bo‘yalgan karta: harakat talab qiladigan bloklar uchun. */
+export function TCard({ children, hue }: { children: React.ReactNode; hue?: string }) {
   const theme = useTheme();
   const color = hue ?? theme.accent;
   return (
-    <Pressable
-      accessibilityRole="button" accessibilityState={{ selected: !!on }} onPress={onPress}
-      style={{
-        flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 13, minHeight: 38, borderRadius: R.chip,
-        backgroundColor: on ? tint(color, theme.dark ? 0.22 : 0.14) : theme.card2, borderWidth: 1.5, borderColor: on ? color : 'transparent',
-      }}
-    >
-      {icon && <Icon name={icon} size={16} color={on ? color : theme.fg2} />}
-      <Text style={{ fontFamily: F.b5, fontSize: 14, color: on ? color : theme.fg2 }}>{label}</Text>
+    <View style={[{ backgroundColor: mix(color, theme.tintPct, theme.card), borderRadius: R.card, padding: 16, gap: 14, borderWidth: 1, borderColor: tint(color, theme.ringMix) }, shadowOf(theme)]}>
+      {children}
+    </View>
+  );
+}
+export function Tile({ icon, hue, lg }: { icon: IconName; hue?: string; lg?: boolean }) {
+  const theme = useTheme();
+  const color = hue ?? theme.accent;
+  const size = lg ? 54 : 44;
+  return (
+    <View style={{ width: size, height: size, borderRadius: lg ? 17 : 14, alignItems: 'center', justifyContent: 'center', backgroundColor: mix(color, 0.22, theme.card) }}>
+      <Icon name={icon} size={lg ? 28 : 24} color={mix(color, 0.84, theme.fg)} />
+    </View>
+  );
+}
+type TcHeadProps = { icon: IconName; hue?: string; title: string; sub?: string; right?: React.ReactNode; onPress?: () => void };
+export function TcHead({ icon, hue, title, sub, right, onPress }: TcHeadProps) {
+  const theme = useTheme();
+  return (
+    <Pressable disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined} onPress={onPress} style={(state) => [{ flexDirection: 'row', alignItems: 'center', gap: 12 }, pressed(state)]}>
+      <Tile icon={icon} hue={hue} />
+      <View style={{ flex: 1 }}>
+        <Text numberOfLines={1} style={{ fontFamily: F.d6, fontSize: 16.5, lineHeight: 21.5, color: theme.fg }}>{title}</Text>
+        {sub ? <Text numberOfLines={1} style={{ fontFamily: F.b4, fontSize: 13, lineHeight: 18, color: theme.fg2 }}>{sub}</Text> : null}
+      </View>
+      {right}
     </Pressable>
   );
 }
-
-export function Seg<K extends string>({ options, value, onChange }: { options: { key: K; label: string }[]; value: K; onChange: (key: K) => void }) {
+export function TcNum({ value, color, small }: { value: string; color?: string; small?: string }) {
   const theme = useTheme();
   return (
-    <View style={{ flexDirection: 'row', backgroundColor: theme.seg, borderRadius: 16, padding: 4 }}>
+    <View style={{ alignItems: 'flex-end' }}>
+      <Text style={{ fontFamily: F.d7, fontSize: 20, lineHeight: 23, color: color ?? theme.fg }}>{value}</Text>
+      {small ? <Text style={{ fontFamily: F.b4, fontSize: 12, lineHeight: 16, color: theme.fg2, marginTop: 2 }}>{small}</Text> : null}
+    </View>
+  );
+}
+export function Big({ value, color, size = 38 }: { value: string; color?: string; size?: number }) {
+  const theme = useTheme();
+  return (
+    <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: F.d7, fontSize: size, lineHeight: size * 1.08, letterSpacing: -0.4, color: color ?? theme.fg }}>
+      {value} <Text style={{ fontFamily: F.d6, fontSize: 17, letterSpacing: 0, color: theme.fg2 }}>so‘m</Text>
+    </Text>
+  );
+}
+export function Track({ pct, hue, onCard }: { pct: number; hue?: string; onCard?: boolean }) {
+  const theme = useTheme();
+  return (
+    <View style={{ height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: onCard ? tint(theme.fg, 0.12) : theme.line }}>
+      <View style={{ width: `${Math.max(2, Math.min(100, pct))}%`, height: '100%', borderRadius: 3, backgroundColor: hue ?? theme.accent }} />
+    </View>
+  );
+}
+export function TcFoot({ left, right }: { left: string; right?: string }) {
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10, marginTop: 8 }}>
+      <T v="hint" lines={1} style={{ flexShrink: 1 }}>{left}</T>
+      {right ? <T v="hint" lines={1}>{right}</T> : null}
+    </View>
+  );
+}
+
+/* ---------- tugmalar ---------- */
+type BtnProps = {
+  title: string; onPress: () => void; kind?: 'primary' | 'soft' | 'hue' | 'huesoft'; hue?: string; size?: 'lg' | 'md' | 'sm'; icon?: IconName;
+  busy?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle>; testID?: string;
+};
+export function Btn({ title, onPress, kind = 'primary', hue, size = 'lg', icon, busy, disabled, style, testID }: BtnProps) {
+  const theme = useTheme();
+  const h = hue ?? theme.accent;
+  const [bg, fg] = {
+    primary: [theme.accent, theme.accentFg],
+    soft: [theme.accentSoft, theme.accent],
+    hue: [mix(h, theme.btnMix, '#000000'), theme.onHue],
+    huesoft: [mix(h, 0.2, theme.card), mix(h, 0.82, theme.fg)],
+  }[kind];
+  const off = disabled || busy;
+  return (
+    <Pressable testID={testID} accessibilityRole="button" accessibilityState={{ disabled: !!off, busy: !!busy }} disabled={off} onPress={onPress}
+      style={(state) => [{
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 999, backgroundColor: bg,
+        minHeight: size === 'lg' ? 52 : size === 'md' ? 46 : 38, paddingHorizontal: size === 'sm' ? 15 : 20, opacity: off ? 0.5 : 1,
+      }, pressed(state), style]}>
+      {busy ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={20} color={fg} /> : null}
+      <Text numberOfLines={1} style={{ fontFamily: F.d6, fontSize: size === 'lg' ? 16 : size === 'md' ? 15 : 14, color: fg }}>{title}</Text>
+    </Pressable>
+  );
+}
+export const Btns = ({ children }: { children: React.ReactNode }) => <View style={{ gap: 10 }}>{children}</View>;
+
+/* ---------- qatorlar ---------- */
+export function Ic({ icon, letter, hue, size = 42, none }: { icon?: IconName; letter?: string; hue?: string; size?: number; none?: boolean }) {
+  const theme = useTheme();
+  const bg = none ? theme.seg : hue ? mix(hue, theme.icTint, theme.card) : theme.accentSoft;
+  const fg = none ? theme.fg2 : hue ? mix(hue, 0.82, theme.fg) : theme.accent;
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
+      {icon ? <Icon name={icon} size={size * 0.52} color={fg} /> : <Text style={{ fontFamily: F.d6, fontSize: size * 0.38, color: fg }}>{letter ?? '?'}</Text>}
+    </View>
+  );
+}
+export function CatIc({ category, size }: { category: Category | null | undefined; size?: number }) {
+  const theme = useTheme();
+  if (!category) return <Ic none letter="?" size={size} />;
+  const key = categoryHue(category.name);
+  return isStandardCategory(category.name) && hasIcon(key)
+    ? <Ic icon={key} hue={theme.hue[key]} size={size} />
+    : <Ic letter={category.emoji || category.name.charAt(0)} hue={theme.hue[key]} size={size} />;
+}
+export function Tag({ children, warn, quiet }: { children: string; warn?: boolean; quiet?: boolean }) {
+  const theme = useTheme();
+  const bg = quiet ? theme.seg : warn ? mix(theme.warn, 0.16, theme.card) : theme.accentSoft;
+  return (
+    <View style={{ alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1, backgroundColor: bg }}>
+      <Text style={{ fontFamily: F.b6, fontSize: 11, lineHeight: 16, color: quiet ? theme.fg2 : warn ? theme.warn : theme.accent }}>{children}</Text>
+    </View>
+  );
+}
+type RowProps = { left: React.ReactNode; title: string; sub?: React.ReactNode; right?: React.ReactNode; onPress?: () => void; chev?: boolean; testID?: string; role?: 'switch'; checked?: boolean };
+export function Row({ left, title, sub, right, onPress, chev, testID, role, checked }: RowProps) {
+  const theme = useTheme();
+  return (
+    <Pressable testID={testID} disabled={!onPress} accessibilityRole={onPress ? role ?? 'button' : undefined} accessibilityState={role ? { checked } : undefined} onPress={onPress}
+      style={({ pressed: down }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, opacity: down ? 0.7 : 1 })}>
+      {left}
+      <View style={{ flex: 1 }}>
+        <Text numberOfLines={1} style={{ fontFamily: F.b5, fontSize: 15, lineHeight: 21, color: theme.fg }}>{title}</Text>
+        {typeof sub === 'string' ? <T v="s" lines={1}>{sub}</T> : sub}
+      </View>
+      {right}
+      {chev && <Icon name="chev" size={20} color={theme.fg3} width={1.8} />}
+    </Pressable>
+  );
+}
+export const mask = (card: Pick<CardT, 'network' | 'last4'>) => `${card.network === 'Unknown' ? 'Karta' : card.network} ****${card.last4}`;
+
+export function TxRow({ tx, onPress }: { tx: Tx; onPress?: () => void }) {
+  const theme = useTheme();
+  const m = useM();
+  const income = tx.type === 'income';
+  return (
+    <Row
+      onPress={onPress}
+      left={<CatIc category={tx.category} />}
+      title={tx.merchant || tx.category?.name || (income ? 'Kirim' : 'Chiqim')}
+      sub={
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          {tx.note ? <T v="s" lines={1} style={{ flexShrink: 1 }}>{tx.note}</T> : <Tag warn>Izoh kutilmoqda</Tag>}
+          {tx.split_group ? <Tag>{tx.split_group}</Tag> : null}
+        </View>
+      }
+      right={
+        <View style={{ alignItems: 'flex-end' }}>
+          <Text style={{ fontFamily: F.d6, fontSize: 16, lineHeight: 21, color: income ? theme.pos : theme.fg }}>{m(tx.amount, income ? '+' : '−')}</Text>
+          {tx.card ? <Text style={{ fontFamily: F.b4, fontSize: 12, lineHeight: 16, color: theme.fg2 }}>{mask(tx.card)}</Text> : null}
+        </View>
+      }
+    />
+  );
+}
+
+/* ---------- boshqaruv ---------- */
+export const Search = React.forwardRef<React.ComponentRef<typeof TextInput>, TextInputProps>(function Search(props, ref) {
+  const theme = useTheme();
+  const { style, ...rest } = props;
+  return (
+    <View style={{ justifyContent: 'center' }}>
+      <TextInput ref={ref}
+        accessibilityLabel="Qidirish" placeholderTextColor={theme.fg3} selectionColor={theme.accent} returnKeyType="search" autoCorrect={false} {...rest}
+        style={[{ height: 50, borderRadius: 999, backgroundColor: theme.card, paddingLeft: 46, paddingRight: 18, color: theme.fg, fontFamily: F.b4, fontSize: 15 }, shadowOf(theme), noRing, style]}
+      />
+      <View pointerEvents="none" style={{ position: 'absolute', left: 16 }}><Icon name="search" size={22} color={theme.fg2} width={1.8} /></View>
+    </View>
+  );
+});
+export function Lbl({ children }: { children: string }) {
+  return <T v="lbl" style={{ marginBottom: 8 }}>{children}</T>;
+}
+export function Field({ label, style, ...rest }: TextInputProps & { label?: string }) {
+  const theme = useTheme();
+  return (
+    <View>
+      {label ? <Lbl>{label}</Lbl> : null}
+      <TextInput
+        accessibilityLabel={label} placeholderTextColor={theme.fg3} selectionColor={theme.accent} {...rest}
+        style={[{ backgroundColor: theme.input, borderRadius: R.input, paddingHorizontal: 14, paddingVertical: 13, minHeight: 50, color: theme.fg, fontFamily: F.b4, fontSize: 15 }, noRing, style]}
+      />
+    </View>
+  );
+}
+/** Ochiladigan ro‘yxat: yopiq holatda oddiy maydon kabi ko‘rinadi. */
+export function Select<K extends string | number>({ label, value, options, onChange }: { label?: string; value: K | null; options: { key: K; label: string }[]; onChange: (key: K) => void }) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  return (
+    <View>
+      {label ? <Lbl>{label}</Lbl> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}
+        style={{ backgroundColor: theme.input, borderRadius: R.input, paddingHorizontal: 14, minHeight: 50, flexDirection: 'row', alignItems: 'center' }}>
+        <T lines={1} style={{ flex: 1 }}>{options.find((option) => option.key === value)?.label ?? 'Tanlanmagan'}</T>
+        <Icon name="down" size={18} color={theme.fg2} width={2} />
+      </Pressable>
+      {open && (
+        <View style={{ backgroundColor: theme.input, borderRadius: R.input, marginTop: 6, paddingVertical: 4 }}>
+          {options.map((option) => (
+            <Pressable key={String(option.key)} accessibilityRole="button" onPress={() => { onChange(option.key); setOpen(false); }}
+              style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, minHeight: 44 }}>
+              <T lines={1} style={{ flex: 1 }}>{option.label}</T>
+              {option.key === value && <Icon name="check" size={18} color={theme.accent} width={2.4} />}
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+/** Kichik ochiladigan tanlov (diagramma ustidagi «30 kun ▾»). */
+export function Dd<K extends string | number>({ label, value, options, onChange }: { label: string; value: K; options: { key: K; label: string }[]; onChange: (key: K) => void }) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={8} onPress={() => setOpen(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 3, paddingVertical: 6, flexShrink: 1 }}>
+        <Text numberOfLines={1} style={{ fontFamily: F.b5, fontSize: 13, color: theme.fg2, flexShrink: 1 }}>{options.find((option) => option.key === value)?.label}</Text>
+        <Icon name="down" size={14} color={theme.fg2} width={2} />
+      </Pressable>
+      <Sheet open={open} onClose={() => setOpen(false)} title={label}>
+        <View>
+          {options.map((option) => (
+            <Row key={String(option.key)} left={null} title={option.label} onPress={() => { onChange(option.key); setOpen(false); }}
+              right={option.key === value ? <Icon name="check" size={20} color={theme.accent} width={2.4} /> : undefined} />
+          ))}
+        </View>
+      </Sheet>
+    </>
+  );
+}
+export function Seg<K extends string>({ options, value, onChange, wide }: { options: { key: K; label: string }[]; value: K; onChange: (key: K) => void; wide?: boolean }) {
+  const theme = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', backgroundColor: theme.seg, borderRadius: 999, padding: 4, gap: 2, alignSelf: wide ? 'stretch' : 'flex-start' }}>
       {options.map((option) => {
         const on = option.key === value;
         return (
-          <Pressable
-            key={option.key} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onChange(option.key)}
-            style={{ flex: 1, minHeight: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? theme.segOn : 'transparent' }}
-          >
-            <Text numberOfLines={1} style={{ fontFamily: on ? F.b6 : F.b5, fontSize: 14, color: on ? theme.fg : theme.fg2 }}>{option.label}</Text>
+          <Pressable key={option.key} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onChange(option.key)}
+            style={[{ flex: wide ? 1 : undefined, paddingVertical: 8, paddingHorizontal: 15, borderRadius: 999, alignItems: 'center', backgroundColor: on ? theme.segOn : 'transparent' }, on && ({ boxShadow: `0 1px 3px ${theme.shadow}` } as ViewStyle)]}>
+            <Text numberOfLines={1} style={{ fontFamily: F.d5, fontSize: 14, lineHeight: 20, color: on ? theme.fg : theme.fg2 }}>{option.label}</Text>
           </Pressable>
         );
       })}
     </View>
   );
 }
-
-export function Field({ label, style, ...rest }: TextInputProps & { label?: string }) {
+type ChipProps = { label: string; on?: boolean; onPress?: () => void; hue?: string; x?: boolean; a11y?: string; testID?: string };
+export function Chip({ label, on, onPress, hue, x, a11y, testID }: ChipProps) {
+  const theme = useTheme();
+  const active = on || x;
+  const [bg, fg, ring] = !active ? [theme.seg, theme.fg, 'transparent']
+    : hue ? [mix(hue, 0.2, theme.sheet), mix(hue, 0.8, theme.fg), tint(hue, 0.7)] : [theme.accentSoft, theme.accent, theme.accent];
+  return (
+    <Pressable testID={testID} disabled={!onPress} accessibilityRole="button" accessibilityLabel={a11y} accessibilityState={{ selected: !!on }} onPress={onPress}
+      style={(state) => [{ flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: bg, borderRadius: 999, paddingVertical: 8, paddingHorizontal: 13, borderWidth: 1.5, borderColor: ring, margin: -1.5 + 1.5 }, pressed(state)]}>
+      {hue && <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: hue }} />}
+      <Text numberOfLines={1} style={{ fontFamily: F.b5, fontSize: 13.5, lineHeight: 19, color: fg }}>{label}</Text>
+      {x && <Icon name="close" size={14} color={fg} width={2.4} />}
+    </Pressable>
+  );
+}
+export const Chips = ({ children }: { children: React.ReactNode }) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View>;
+export function Note({ children }: { children: React.ReactNode }) {
+  const theme = useTheme();
+  return <View style={{ backgroundColor: theme.seg, borderRadius: R.input, paddingHorizontal: 14, paddingVertical: 10 }}><T v="hint">{children}</T></View>;
+}
+export function Sw({ on }: { on: boolean }) {
   const theme = useTheme();
   return (
-    <View style={{ gap: 6 }}>
-      {label && <T v="cap" color={theme.fg2}>{label}</T>}
-      <TextInput
-        accessibilityLabel={label}
-        placeholderTextColor={theme.fg3}
-        selectionColor={theme.accent}
-        {...rest}
-        style={[{
-          backgroundColor: theme.input, borderRadius: R.input, borderWidth: 1, borderColor: theme.line, color: theme.fg,
-          paddingHorizontal: 14, paddingVertical: 12, minHeight: 48, fontFamily: F.b4, fontSize: 16,
-        }, style]}
-      />
+    <View style={{ width: 46, height: 28, borderRadius: 14, padding: 4, backgroundColor: on ? theme.accent : theme.seg, borderWidth: on ? 0 : 1.5, borderColor: theme.fg3, justifyContent: 'center', alignItems: on ? 'flex-end' : 'flex-start', paddingHorizontal: on ? 4 : 2.5 }}>
+      <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: on ? theme.accentFg : theme.fg3 }} />
+    </View>
+  );
+}
+export function Ck({ on }: { on: boolean }) {
+  const theme = useTheme();
+  return (
+    <View style={{ width: 26, height: 26, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? theme.accent : 'transparent', borderWidth: on ? 0 : 2, borderColor: theme.fg3 }}>
+      {on && <Icon name="check" size={17} color={theme.accentFg} width={3} />}
     </View>
   );
 }
 
-export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title?: string; children: React.ReactNode }) {
+/* ---------- statistika va guruhlar ---------- */
+export function STile({ icon, hue, value, label }: { icon: IconName; hue?: string; value: string; label: string }) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <View style={[{ flex: 1, backgroundColor: theme.card, borderRadius: 22, paddingVertical: 14, paddingHorizontal: 12, gap: 2 }, shadowOf(theme)]}>
+      <View style={{ marginBottom: 8 }}><Icon name={icon} size={20} color={mix(hue ?? theme.accent, 0.86, theme.fg)} /></View>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: F.d7, fontSize: 19, lineHeight: 23, color: theme.fg }}>{value}</Text>
+      <Text numberOfLines={1} style={{ fontFamily: F.b4, fontSize: 12, lineHeight: 16, color: theme.fg2 }}>{label}</Text>
+    </View>
+  );
+}
+export function Av({ name, index = 0, me, size = 40, ring }: { name: string; index?: number; me?: boolean; size?: number; ring?: string }) {
+  const theme = useTheme();
+  const hue = me ? theme.accent : theme.people[index % theme.people.length];
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: hue, alignItems: 'center', justifyContent: 'center', borderWidth: ring ? 2 : 0, borderColor: ring, boxSizing: 'content-box' } as ViewStyle}>
+      <Text style={{ fontFamily: F.d6, fontSize: size >= 58 ? 24 : size <= 30 ? 13 : 16, color: theme.onHue }}>{(name.trim().charAt(0) || '?').toUpperCase()}</Text>
+    </View>
+  );
+}
+export function Avs({ people, ring }: { people: { name: string; index: number; me?: boolean }[]; ring: string }) {
+  return (
+    <View style={{ flexDirection: 'row' }}>
+      {people.slice(0, 6).map((person, position) => (
+        <View key={person.index} style={{ marginLeft: position ? -10 : 0 }}><Av name={person.name} index={person.index} me={person.me} size={30} ring={ring} /></View>
+      ))}
+    </View>
+  );
+}
+
+/* ---------- pastdan chiqadigan oyna ---------- */
+/** Oynaning tashqi qismi: xira fon va pastdan ko‘tariladigan panel. */
+export function SheetModal({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
+  const theme = useTheme();
+  const rise = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!open) { rise.setValue(0); return; }
+    if (reduceMotion) { rise.setValue(1); return; }
+    Animated.timing(rise, { toValue: 1, duration: 420, easing: EASE, useNativeDriver: true }).start();
+  }, [open, rise]);
+  return (
+    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'flex-end' }}>
-        <Pressable accessibilityLabel="Yopish" onPress={onClose} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(0,0,0,0.5)' }} />
-        <View style={{
-          backgroundColor: theme.sheet, borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingBottom: insets.bottom + 18, maxHeight: '90%',
-          width: '100%', maxWidth: 560, alignSelf: 'center', borderWidth: 1, borderBottomWidth: 0, borderColor: theme.line,
+        <Pressable accessibilityLabel="Yopish" onPress={onClose} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: theme.scrim }} />
+        <Animated.View style={{
+          backgroundColor: theme.sheet, borderTopLeftRadius: 30, borderTopRightRadius: 30, maxHeight: '92%', width: '100%', maxWidth: 440, alignSelf: 'center',
+          transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [420, 0] }) }],
         }}>
-          <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: theme.line, marginTop: 10 }} />
-          <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 6, gap: 10 }}>
-            <T v="h2" style={{ flex: 1 }} lines={1}>{title ?? ''}</T>
-            <IconBtn name="close" label="Yopish" onPress={onClose} bg={theme.card2} size={36} />
-          </View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, paddingTop: 8, gap: 14 }} showsVerticalScrollIndicator={false}>
-            {children}
-          </ScrollView>
-        </View>
+          {children}
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );
 }
-
-export function Tile({ icon, hue, size = 44, emoji }: { icon?: IconName; hue: string; size?: number; emoji?: string }) {
+type BodyProps = { onClose: () => void; title?: string; onOk?: () => void; children: React.ReactNode };
+/** Oynaning ichki qismi: tutqich, yopish tugmasi, o‘rtada nom, o‘ngda tasdiqlash. */
+export function SheetBody({ onClose, title, onOk, children }: BodyProps) {
   const theme = useTheme();
-  return (
-    <View style={{ width: size, height: size, borderRadius: size * 0.32, backgroundColor: tint(hue, theme.dark ? 0.2 : 0.13), alignItems: 'center', justifyContent: 'center' }}>
-      {icon ? <Icon name={icon} size={size * 0.5} color={hue} /> : <Text style={{ fontSize: size * 0.42 }}>{emoji}</Text>}
-    </View>
-  );
-}
-
-export function CatTile({ category, type, size }: { category: Category | null; type?: Tx['type']; size?: number }) {
-  const theme = useTheme();
-  if (!category) return <Tile icon={type === 'income' ? 'inc' : 'outc'} hue={type === 'income' ? theme.pos : theme.hue.bosh} size={size} />;
-  const key = categoryHue(category.name);
-  return isStandardCategory(category.name) && hasIcon(key)
-    ? <Tile icon={key} hue={theme.hue[key]} size={size} />
-    : <Tile emoji={category.emoji || '📦'} hue={theme.hue[key]} size={size} />;
-}
-
-export function Avatar({ name, index = 0, size = 40, me }: { name: string; index?: number; size?: number; me?: boolean }) {
-  const theme = useTheme();
-  const hue = me ? theme.accent : theme.people[index % theme.people.length];
-  return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: tint(hue, theme.dark ? 0.24 : 0.16), alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontFamily: F.d6, fontSize: size * 0.38, color: hue }}>{initials(name)}</Text>
-    </View>
-  );
-}
-
-/** Summa: «Summalarni yashirish» yoqilgan bo‘lsa nuqtalar bilan almashtiriladi. */
-export function Amount({ value, currency = 'UZS', sign, size = 16, color, bold = true }: { value: number; currency?: string; sign?: '+' | '−' | ''; size?: number; color?: string; bold?: boolean }) {
-  const { hide, theme } = useApp();
-  return (
-    <Text numberOfLines={1} style={{ fontFamily: bold ? F.d6 : F.d5, fontSize: size, color: color ?? theme.fg }}>
-      {hide ? '•••••' : `${sign ?? ''}${num(Math.abs(value))}`}
-      <Text style={{ fontFamily: F.b5, fontSize: Math.max(12, size * 0.55), color: color ?? theme.fg2 }}> {unit(currency)}</Text>
-    </Text>
-  );
-}
-
-export function TxRow({ tx, onPress }: { tx: Tx; onPress?: () => void }) {
-  const theme = useTheme();
-  const income = tx.type === 'income';
-  const title = tx.merchant || tx.note || tx.category?.name || (income ? 'Kirim' : 'Chiqim');
-  const sub = [tx.category?.name, tx.card ? `•• ${tx.card.last4}` : null, dateLabel(tx.occurred_at)].filter(Boolean).join(' · ');
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, opacity: pressed ? 0.7 : 1 })}>
-      <CatTile category={tx.category} type={tx.type} />
-      <View style={{ flex: 1, gap: 2 }}>
-        <T v="med" lines={1}>{title}</T>
-        <T v="small" color={theme.fg2} lines={1}>{sub}</T>
-      </View>
-      <View style={{ alignItems: 'flex-end', gap: 2 }}>
-        <Amount value={tx.amount} currency={tx.currency} sign={income ? '+' : '−'} color={income ? theme.pos : theme.fg} />
-        {tx.split_group && <T v="small" color={theme.accent} lines={1}>{tx.split_group}</T>}
-      </View>
+  const insets = useSafeAreaInsets();
+  const round = (icon: IconName, label: string, onPress: () => void, ok?: boolean) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4} testID={ok ? 'sheet-ok' : 'sheet-close'}
+      style={(state) => [{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: ok ? theme.accent : theme.seg }, pressed(state)]}>
+      <Icon name={icon} size={ok ? 20 : 18} color={ok ? theme.accentFg : theme.fg} width={ok ? 2.4 : 2.2} />
     </Pressable>
   );
-}
-
-type RowProps = { icon: IconName; title: string; sub?: string; right?: React.ReactNode; onPress?: () => void; danger?: boolean; hue?: string };
-export function Row({ icon, title, sub, right, onPress, danger, hue }: RowProps) {
-  const theme = useTheme();
-  const color = danger ? theme.neg : hue ?? theme.accent;
   return (
-    <Pressable accessibilityRole={onPress ? 'button' : undefined} disabled={!onPress} onPress={onPress} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 6, opacity: pressed ? 0.7 : 1 })}>
-      <Tile icon={icon} hue={color} size={38} />
-      <View style={{ flex: 1 }}>
-        <T v="med" color={danger ? theme.neg : theme.fg}>{title}</T>
-        {sub && <T v="small" color={theme.fg2}>{sub}</T>}
+    <>
+      <View style={{ alignSelf: 'center', width: 38, height: 5, borderRadius: 3, backgroundColor: theme.line, marginTop: 9 }} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingTop: 10, paddingBottom: 14 }}>
+        {round('close', 'Yopish', onClose)}
+        <T v="dh" center lines={1} style={{ flex: 1 }}>{title ?? ''}</T>
+        {onOk ? round('check', 'Tasdiqlash', onOk, true) : <View style={{ width: 44 }} />}
       </View>
-      {right ?? (onPress && !danger && <Icon name="chev" size={18} color={theme.fg3} width={2} />)}
-    </Pressable>
+      <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: insets.bottom + 22 }}>
+        {children}
+      </ScrollView>
+    </>
   );
 }
-
-export const Divider = () => {
-  const theme = useTheme();
-  return <View style={{ height: 1, backgroundColor: theme.line, opacity: 0.7 }} />;
-};
-
-export function Toggle({ value, onChange, label }: { value: boolean; onChange: (value: boolean) => void; label: string }) {
-  const theme = useTheme();
-  return (
-    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }} onPress={() => onChange(!value)} hitSlop={8}
-      style={{ width: 50, height: 30, borderRadius: 15, backgroundColor: value ? theme.accent : theme.seg, padding: 3, alignItems: value ? 'flex-end' : 'flex-start' }}>
-      <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: value ? theme.accentFg : theme.fg3 }} />
-    </Pressable>
-  );
+export function Sheet({ open, ...body }: BodyProps & { open: boolean }) {
+  return <SheetModal open={open} onClose={body.onClose}><SheetBody {...body} /></SheetModal>;
 }
+/** Oyna ichidagi shakl: bo‘limlar orasida bir xil oraliq. */
+export const Form = ({ children }: { children: React.ReactNode }) => <View style={{ gap: 18 }}>{children}</View>;
 
 /** Yuklanish, xato va bo‘sh holatlar. */
-export function Status({ loading, error, onRetry, empty, icon = 'list' }: { loading?: boolean; error?: ApiError | null; onRetry?: () => void; empty?: string; icon?: IconName }) {
+export function Status({ loading, error, onRetry, empty }: { loading?: boolean; error?: ApiError | null; onRetry?: () => void; empty?: string }) {
   const theme = useTheme();
   if (error) {
     return (
-      <Card style={{ alignItems: 'center', gap: 12 }}>
-        <T center color={theme.fg2}>{error.message}</T>
-        {onRetry && <Btn small kind="soft" icon="refresh" title="Qayta urinish" onPress={onRetry} />}
-      </Card>
+      <Panel style={{ alignItems: 'center', gap: 12 }}>
+        <T v="sub" center>{error.message}</T>
+        {onRetry && <Btn size="sm" kind="soft" icon="refresh" title="Qayta urinish" onPress={onRetry} />}
+      </Panel>
     );
   }
   if (loading) return <View style={{ padding: 30, alignItems: 'center' }}><ActivityIndicator color={theme.accent} /></View>;
-  if (empty) {
-    return (
-      <View style={{ alignItems: 'center', gap: 10, paddingVertical: 28 }}>
-        <Tile icon={icon} hue={theme.fg3} size={52} />
-        <T center color={theme.fg2} style={{ maxWidth: 280 }}>{empty}</T>
-      </View>
-    );
-  }
-  return null;
+  return empty ? <T v="body" center color={theme.fg2} style={{ paddingVertical: 26 }}>{empty}</T> : null;
 }
 
 /** Tasdiqlash oynasi va qisqa xabar: ilovaning hamma joyidan `ask()` va `toast()` orqali chaqiriladi. */
@@ -331,22 +607,19 @@ export function Overlays() {
   const insets = useSafeAreaInsets();
   return (
     <>
-      <Modal visible={!!dialog} transparent animationType="fade" onRequestClose={() => dialog?.resolve(false)} statusBarTranslucent>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center', padding: 28 }}>
-          <View accessibilityRole="alert" style={{ backgroundColor: theme.sheet, borderRadius: 26, padding: 22, gap: 10, width: '100%', maxWidth: 380, borderWidth: 1, borderColor: theme.line }}>
-            <T v="h3">{dialog?.title ?? ''}</T>
-            {dialog?.message && <T color={theme.fg2}>{dialog.message}</T>}
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
-              {dialog?.cancel !== null && <Btn small kind="ghost" title={dialog?.cancel ?? 'Bekor qilish'} onPress={() => dialog?.resolve(false)} style={{ flex: 1 }} />}
-              <Btn small kind={dialog?.danger ? 'danger' : 'primary'} title={dialog?.ok ?? 'Ha'} onPress={() => dialog?.resolve(true)} style={{ flex: 1 }} testID="dialog-ok" />
-            </View>
-          </View>
-        </View>
-      </Modal>
+      <Sheet open={!!dialog} onClose={() => dialog?.resolve(false)} title={dialog?.title}>
+        <Form>
+          {dialog?.message ? <T v="sub">{dialog.message}</T> : null}
+          <Btns>
+            <Btn kind={dialog?.danger ? 'hue' : 'primary'} hue={theme.neg} title={dialog?.ok ?? 'Ha'} onPress={() => dialog?.resolve(true)} testID="dialog-ok" />
+            {dialog?.cancel !== null && <Btn kind="soft" title={dialog?.cancel ?? 'Bekor qilish'} onPress={() => dialog?.resolve(false)} />}
+          </Btns>
+        </Form>
+      </Sheet>
       {toastText && (
-        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: insets.bottom + 96, alignItems: 'center', paddingHorizontal: 24 }}>
-          <View accessibilityLiveRegion="polite" style={{ backgroundColor: theme.fg, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 12, maxWidth: 420 }}>
-            <Text style={{ fontFamily: F.b5, fontSize: 14, color: theme.bg, textAlign: 'center' }}>{toastText}</Text>
+        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: insets.bottom + 104, alignItems: 'center', paddingHorizontal: 16 }}>
+          <View accessibilityLiveRegion="polite" style={{ backgroundColor: theme.fg, borderRadius: 999, paddingHorizontal: 18, paddingVertical: 10 }}>
+            <Text style={{ fontFamily: F.b5, fontSize: 13.5, color: theme.bg, textAlign: 'center' }}>{toastText}</Text>
           </View>
         </View>
       )}

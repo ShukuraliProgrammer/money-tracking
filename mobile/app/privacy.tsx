@@ -1,7 +1,6 @@
 import React from 'react';
 
-import { useTheme } from '@/state';
-import { Card, Header, Screen, T } from '@/ui';
+import { HeadDetail, Panel, Screen, Stack, T } from '@/ui';
 
 const SECTIONS: [string, string][] = [
   ['Nimalar saqlanadi', 'Ismingiz, kirish usuli (Apple yoki Telegram hisob raqami), siz kiritgan amallar: summa, sana, joy, toifa, izoh va kartaning oxirgi 4 raqami. Guruhlarda: guruh nomi, a’zolar ismi, xarajat va to‘lovlar.'],
@@ -14,16 +13,16 @@ const SECTIONS: [string, string][] = [
 ];
 
 export default function Privacy() {
-  const theme = useTheme();
   return (
-    <Screen>
-      <Header title="Maxfiylik" />
-      {SECTIONS.map(([title, text]) => (
-        <Card key={title} style={{ gap: 6 }}>
-          <T v="h3">{title}</T>
-          <T color={theme.fg2}>{text}</T>
-        </Card>
-      ))}
+    <Screen deep header={<HeadDetail title="Maxfiylik siyosati" />}>
+      <Stack gap={12}>
+        {SECTIONS.map(([title, text]) => (
+          <Panel key={title} style={{ gap: 6 }}>
+            <T v="h2">{title}</T>
+            <T v="sub">{text}</T>
+          </Panel>
+        ))}
+      </Stack>
     </Screen>
   );
 }

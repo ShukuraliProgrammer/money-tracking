@@ -11,6 +11,7 @@ import React from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { SheetHost } from '@/sheets';
 import { AppProvider, useApp } from '@/state';
 import { Overlays } from '@/ui';
 
@@ -21,7 +22,7 @@ function Root() {
     return <View style={{ flex: 1, backgroundColor: theme.bg, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={theme.accent} /></View>;
   }
   return (
-    <>
+    <SheetHost>
       <StatusBar style={theme.dark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.bg } }}>
         <Stack.Protected guard={!user}>
@@ -29,17 +30,14 @@ function Root() {
         </Stack.Protected>
         <Stack.Protected guard={!!user}>
           <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="add" options={{ presentation: 'modal' }} />
           <Stack.Screen name="settings" />
           <Stack.Screen name="premium" />
-          <Stack.Screen name="cards" />
           <Stack.Screen name="privacy" />
-          <Stack.Screen name="group/new" options={{ presentation: 'modal' }} />
           <Stack.Screen name="group/[id]" />
         </Stack.Protected>
       </Stack>
       <Overlays />
-    </>
+    </SheetHost>
   );
 }
 
